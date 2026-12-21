@@ -1,0 +1,931 @@
+package com.example.data
+
+import com.example.model.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.UUID
+
+data class KhelGalliDataState(
+    val isLoggedIn: Boolean = true,
+    val currentUser: User = SeedData.defaultUser,
+    val allUsers: List<User> = listOf(SeedData.defaultUser) + SeedData.otherUsers,
+    val gameModes: List<GameMode> = SeedData.gameModes,
+    val banners: List<BannerItem> = SeedData.banners,
+    val tournaments: List<Tournament> = SeedData.tournaments,
+    val transactions: List<WalletTransaction> = SeedData.transactions + SeedData.adminExtraTransactions,
+    val notifications: List<AppNotification> = SeedData.notifications,
+    val ruleSections: List<RuleSection> = SeedData.ruleSections,
+    val leaderboard: List<LeaderboardEntry> = SeedData.leaderboard,
+    val topUpDeals: List<TopUpDeal> = SeedData.topUpDeals,
+    val announcements: List<AnnouncementItem> = SeedData.announcements,
+    val gameHubs: List<GameHubItem> = SeedData.gameHubs,
+    val matchBanners: List<MatchBannerItem> = SeedData.matchBanners,
+    val challenges: List<ChallengeItem> = SeedData.challenges,
+    val supportTickets: List<SupportTicket> = SeedData.supportTickets,
+    val noteReviews: List<NoteReviewItem> = AdminSeedData.noteReviews,
+    val refunds: List<RefundItem> = AdminSeedData.refunds,
+    val paymentMethods: List<PaymentMethodConfig> = AdminSeedData.paymentMethods,
+    val paymentRequests: List<PaymentRequestItem> = AdminSeedData.paymentRequests,
+    val redeemCodes: List<RedeemCodeItem> = AdminSeedData.redeemCodes,
+    val earnTasks: List<EarnTaskItem> = AdminSeedData.earnTasks,
+    val staffMembers: List<StaffMember> = AdminSeedData.staffMembers,
+    val staffActivities: List<StaffActivityLog> = AdminSeedData.staffActivities,
+    val staffWithdrawals: List<StaffWithdrawalItem> = AdminSeedData.staffWithdrawals,
+    val disputes: List<DisputeItem> = AdminSeedData.disputes,
+    val playerBadges: List<PlayerBadgeItem> = AdminSeedData.playerBadges,
+    val adminExtra: AdminSettingsExtra = AdminSettingsExtra(),
+    val appConfig: AppConfig = AppConfig(),
+    val lastUpdatedLabel: String = SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault()).format(Date())
+) {
+    val joinedMatchIds: Set<String>
+        get() = tournaments.filter { t -> t.players.any { it.userId == currentUser.id } }.map { it.id }.toSet()
+
+    val unreadNotificationCount: Int
+        get() = notifications.count { !it.isRead }
+}
+
+class KhelGalliRepository {
+    private val _state = MutableStateFlow(KhelGalliDataState())
+    val state: StateFlow<KhelGalliDataState> = _state.asStateFlow()
+
+    private fun nowLabel(): String {
+        return SimpleDateFormat("dd MMM, hh:mm a", Locale.getDefault()).format(Date())
+    }
+
+    fun joinMatch(matchId: String, ign: String, preferredSlot: Int?): Result<String> {
+        val current = _state.value
+        val user = current.currentUser
+        val match = current.tournaments.find { it.id == matchId }
+            ?: return Result.failure(IllegalArgumentException("Match not found"))
+
+        if (match.players.any { it.userId == user.id }) {
+            return Result.failure(IllegalStateException("You have already joined this match"))
+        }
+        if (match.isFull) {
+            return Result.failure(IllegalStateException("All slots are already filled"))
+        }
+        if (ign.trim().isEmpty()) {
+            return Result.failure(IllegalArgumentException("Please enter your in-game name (IGN)"))
+        }
+
+        val fee = match.entryFee.toDouble()
+        if (user.wallet.total < fee) {
+            return Result.failure(IllegalStateException("Insufficient wallet balance. Add ₹${(fee - user.wallet.total).toInt()} more."))
+        }
+
+        // Deduct from deposit -> bonus -> winnings order
+        var remaining = fee
+        val depositUsed = minOf(user.wallet.deposit, remaining)
+        remaining -= depositUsed
+        val bonusUsed = minOf(user.wallet.bonus, remaining)
+        remaining -= bonusUsed
+        val winningsUsed = minOf(user.wallet.winnings, remaining)
+
+        val updatedWallet = user.wallet.copy(
+            deposit = (user.wallet.deposit - depositUsed).coerceAtLeast(0.0),
+            bonus = (user.wallet.bonus - bonusUsed).coerceAtLeast(0.0),
+            winnings = (user.wallet.winnings - winningsUsed).coerceAtLeast(0.0)
+        )
+
+        val takenSlots = match.players.map { it.slot }.toSet()
+        val chosenSlot = preferredSlot?.takeIf { it in 1..match.maxPlayers && it !in takenSlots }
+            ?: (1..match.maxPlayers).first { it !in takenSlots }
+
+        val newSlot = PlayerSlot(user.id, user.username, ign.trim(), chosenSlot)
+        val updatedUser = user.copy(
+            ign = ign.trim(),
+            wallet = updatedWallet,
+            stats = user.stats.copy(matchesPlayed = user.stats.matchesPlayed + 1)
+        )
+
+        val tx = WalletTransaction(
+            id = "tx_${UUID.randomUUID().toString().take(8)}",
+            userId = user.id,
+            type = TransactionType.ENTRY,
+            amount = fee,
+            status = TransactionStatus.COMPLETED,
+            title = "Joined Match #${match.matchNumber}",
+            subtitle = "${match.title} • Slot #$chosenSlot",
+            timestampLabel = nowLabel()
+        )
+
+        val notif = AppNotification(
+            id = "notif_${UUID.randomUUID().toString().take(8)}",
+            title = "Slot #$chosenSlot Confirmed!",
+            message = "You joined ${match.title} (${match.mode}). Room details appear before start.",
+            type = NotificationType.TOURNAMENT,
+            timestampLabel = "Just now",
+            isRead = false
+        )
+
+        _state.update { s ->
+            s.copy(
+                currentUser = updatedUser,
+                allUsers = s.allUsers.map { if (it.id == updatedUser.id) updatedUser else it },
+                tournaments = s.tournaments.map { t ->
+                    if (t.id == matchId) t.copy(players = (t.players + newSlot).sortedBy { it.slot }) else t
+                },
+                transactions = listOf(tx) + s.transactions,
+                notifications = listOf(notif) + s.notifications
+            )
+        }
+        return Result.success("Joined ${match.title} — Slot #$chosenSlot")
+    }
+
+    fun addMoney(amount: Double, gateway: String): Result<String> {
+        if (amount < 10.0) {
+            return Result.failure(IllegalArgumentException("Minimum deposit amount is ₹10"))
+        }
+        val user = _state.value.currentUser
+        val updatedUser = user.copy(
+            wallet = user.wallet.copy(deposit = user.wallet.deposit + amount)
+        )
+        val tx = WalletTransaction(
+            id = "tx_${UUID.randomUUID().toString().take(8)}",
+            userId = user.id,
+            type = TransactionType.DEPOSIT,
+            amount = amount,
+            status = TransactionStatus.COMPLETED,
+            title = "Demo Deposit Added",
+            subtitle = "$gateway (Local Simulation)",
+            timestampLabel = nowLabel()
+        )
+        _state.update { s ->
+            s.copy(
+                currentUser = updatedUser,
+                allUsers = s.allUsers.map { if (it.id == updatedUser.id) updatedUser else it },
+                transactions = listOf(tx) + s.transactions
+            )
+        }
+        return Result.success("₹${amount.toInt()} added to Deposit wallet (Demo)")
+    }
+
+    fun applyTopUpDeal(priceRupees: Double, bonusCoins: Double, label: String): Result<String> {
+        if (priceRupees <= 0.0) {
+            return Result.failure(IllegalArgumentException("Invalid deal amount"))
+        }
+        val user = _state.value.currentUser
+        val updatedUser = user.copy(
+            wallet = user.wallet.copy(
+                deposit = user.wallet.deposit + priceRupees,
+                bonus = user.wallet.bonus + bonusCoins
+            )
+        )
+        val totalCoins = (priceRupees + bonusCoins).toInt()
+        val tx = WalletTransaction(
+            id = "tx_${UUID.randomUUID().toString().take(8)}",
+            userId = user.id,
+            type = TransactionType.DEPOSIT,
+            amount = priceRupees + bonusCoins,
+            status = TransactionStatus.COMPLETED,
+            title = "Top-up Deal: $totalCoins Coins",
+            subtitle = "₹${priceRupees.toInt()} + ${bonusCoins.toInt()} Bonus (Demo)",
+            timestampLabel = nowLabel()
+        )
+        _state.update { s ->
+            s.copy(
+                currentUser = updatedUser,
+                allUsers = s.allUsers.map { if (it.id == updatedUser.id) updatedUser else it },
+                transactions = listOf(tx) + s.transactions
+            )
+        }
+        return Result.success("$totalCoins coins added (${priceRupees.toInt()} Deposit + ${bonusCoins.toInt()} Bonus)")
+    }
+
+    fun requestWithdraw(amount: Double, upiId: String): Result<String> {
+        val user = _state.value.currentUser
+        if (amount < 50.0) {
+            return Result.failure(IllegalArgumentException("Minimum withdrawal is ₹50"))
+        }
+        if (amount > user.wallet.winnings) {
+            return Result.failure(IllegalStateException("Insufficient winnings balance (₹${user.wallet.winnings.toInt()} available)"))
+        }
+        if (!upiId.contains("@") || upiId.trim().length < 5) {
+            return Result.failure(IllegalArgumentException("Please enter a valid UPI ID (e.g. name@okaxis)"))
+        }
+        val updatedUser = user.copy(
+            wallet = user.wallet.copy(winnings = user.wallet.winnings - amount)
+        )
+        val tx = WalletTransaction(
+            id = "tx_${UUID.randomUUID().toString().take(8)}",
+            userId = user.id,
+            type = TransactionType.WITHDRAW,
+            amount = amount,
+            status = TransactionStatus.PENDING,
+            title = "UPI Withdrawal",
+            subtitle = upiId.trim(),
+            timestampLabel = nowLabel()
+        )
+        _state.update { s ->
+            s.copy(
+                currentUser = updatedUser,
+                allUsers = s.allUsers.map { if (it.id == updatedUser.id) updatedUser else it },
+                transactions = listOf(tx) + s.transactions
+            )
+        }
+        return Result.success("Withdrawal request for ₹${amount.toInt()} submitted")
+    }
+
+    fun updateProfile(username: String, phone: String, ign: String) {
+        if (username.isBlank()) return
+        _state.update { s ->
+            val updated = s.currentUser.copy(
+                username = username.trim(),
+                phone = phone.trim(),
+                ign = ign.trim()
+            )
+            s.copy(
+                currentUser = updated,
+                allUsers = s.allUsers.map { if (it.id == updated.id) updated else it }
+            )
+        }
+    }
+
+    fun markAllNotificationsRead() {
+        _state.update { s ->
+            s.copy(notifications = s.notifications.map { it.copy(isRead = true) })
+        }
+    }
+
+    fun sendNotification(title: String, message: String, type: NotificationType) {
+        if (title.isBlank() || message.isBlank()) return
+        val notif = AppNotification(
+            id = "notif_${UUID.randomUUID().toString().take(8)}",
+            title = title.trim(),
+            message = message.trim(),
+            type = type,
+            timestampLabel = "Just now",
+            isRead = false
+        )
+        _state.update { s -> s.copy(notifications = listOf(notif) + s.notifications) }
+    }
+
+    fun updateRoomCreds(matchId: String, roomId: String, roomPassword: String) {
+        _state.update { s ->
+            s.copy(
+                tournaments = s.tournaments.map {
+                    if (it.id == matchId) it.copy(roomId = roomId.trim(), roomPassword = roomPassword.trim()) else it
+                }
+            )
+        }
+    }
+
+    fun updateMatchStatus(matchId: String, status: MatchStatus) {
+        _state.update { s ->
+            s.copy(
+                tournaments = s.tournaments.map {
+                    if (it.id == matchId) it.copy(status = status) else it
+                }
+            )
+        }
+    }
+
+    fun createMatch(
+        title: String,
+        entryFee: Int,
+        prizeValue: Int,
+        prizeType: PrizeType,
+        maxPlayers: Int,
+        mode: GameMode,
+        map: String,
+        timeLabel: String
+    ) {
+        val nextNumber = (_state.value.tournaments.maxOfOrNull { it.matchNumber } ?: 400) + 1
+        val newMatch = Tournament(
+            id = "match_$nextNumber",
+            matchNumber = nextNumber,
+            title = title.trim().ifEmpty { "${mode.title} Arena #$nextNumber" },
+            entryFee = entryFee,
+            prizeLabel = if (prizeType == PrizeType.PER_KILL) "₹$prizeValue/Kill" else "₹$prizeValue Pool",
+            maxPlayers = maxPlayers.coerceAtLeast(2),
+            modeId = mode.id,
+            mode = mode.title,
+            section = mode.category,
+            map = map.ifBlank { "Bermuda" },
+            timeLabel = timeLabel.ifBlank { "21/12/2026 at 08:00 PM" },
+            status = MatchStatus.UPCOMING,
+            prizeType = prizeType,
+            perKillAmount = if (prizeType == PrizeType.PER_KILL) prizeValue else 0,
+            prizePool = if (prizeType == PrizeType.SURVIVAL) prizeValue else prizeValue * maxPlayers,
+            prizeDistribution = if (prizeType == PrizeType.SURVIVAL) mapOf(1 to (prizeValue * 0.6).toInt(), 2 to (prizeValue * 0.4).toInt()) else emptyMap(),
+            artworkKey = mode.artworkKey,
+            description = "Custom ${mode.category} tournament created from Khel Galli Admin Panel."
+        )
+        _state.update { s -> s.copy(tournaments = listOf(newMatch) + s.tournaments) }
+    }
+
+    fun createFullMatch(
+        title: String,
+        mode: GameMode,
+        timeLabel: String,
+        matchType: String,
+        map: String,
+        totalSlots: Int,
+        fakeJoinedCount: Int,
+        bannerImageUrl: String,
+        entryFee: Int,
+        totalPrizePool: Int,
+        perKillPrize: Int,
+        prizeDistribution: Map<Int, Int>,
+        rulesText: String
+    ) {
+        val nextNumber = (_state.value.tournaments.maxOfOrNull { it.matchNumber } ?: 400) + 1
+        val safeSlots = totalSlots.coerceAtLeast(2)
+        val parsedRules = rulesText
+            .lines()
+            .map { it.trim().removePrefix("-").removePrefix("•").trim() }
+            .filter { it.isNotEmpty() }
+        val prizeLabelText = when {
+            totalPrizePool > 0 -> "₹$totalPrizePool Pool"
+            perKillPrize > 0 -> "₹$perKillPrize/Kill"
+            else -> "₹0 Pool"
+        }
+        val newMatch = Tournament(
+            id = "match_$nextNumber",
+            matchNumber = nextNumber,
+            title = title.trim().ifEmpty { "${mode.title} #$nextNumber" },
+            entryFee = entryFee.coerceAtLeast(0),
+            prizeLabel = prizeLabelText,
+            maxPlayers = safeSlots,
+            modeId = mode.id,
+            mode = mode.title,
+            section = mode.category,
+            map = map.trim().ifBlank { "Bermuda" },
+            timeLabel = timeLabel.trim().ifBlank { "21/12/2026, 08:00 PM" },
+            status = MatchStatus.UPCOMING,
+            prizeType = if (perKillPrize > 0 && totalPrizePool == 0) PrizeType.PER_KILL else PrizeType.SURVIVAL,
+            perKillAmount = perKillPrize.coerceAtLeast(0),
+            prizePool = totalPrizePool.coerceAtLeast(0),
+            prizeDistribution = prizeDistribution,
+            description = rulesText.trim(),
+            artworkKey = mode.artworkKey,
+            fakeJoinedCount = fakeJoinedCount.coerceIn(0, safeSlots),
+            matchTypeLabel = matchType.ifBlank { "Solo" },
+            bannerImageUrl = bannerImageUrl.trim(),
+            customRules = parsedRules
+        )
+        _state.update { s -> s.copy(tournaments = listOf(newMatch) + s.tournaments) }
+    }
+
+    fun deleteMatch(matchId: String) {
+        _state.update { s -> s.copy(tournaments = s.tournaments.filterNot { it.id == matchId }) }
+    }
+
+    fun toggleUserBan(userId: String) {
+        _state.update { s ->
+            s.copy(
+                allUsers = s.allUsers.map {
+                    if (it.id == userId && !it.isAdmin) it.copy(isBanned = !it.isBanned) else it
+                }
+            )
+        }
+    }
+
+    fun addRule(sectionKey: String, ruleText: String) {
+        if (ruleText.isBlank()) return
+        _state.update { s ->
+            s.copy(
+                ruleSections = s.ruleSections.map { sec ->
+                    if (sec.key == sectionKey) sec.copy(rules = sec.rules + ruleText.trim()) else sec
+                }
+            )
+        }
+    }
+
+    fun claimReferralBonus() {
+        _state.update { s ->
+            val updated = s.currentUser.copy(
+                wallet = s.currentUser.wallet.copy(bonus = s.currentUser.wallet.bonus + 25.0)
+            )
+            val tx = WalletTransaction(
+                id = "tx_${UUID.randomUUID().toString().take(8)}",
+                userId = updated.id,
+                type = TransactionType.WIN,
+                amount = 25.0,
+                status = TransactionStatus.COMPLETED,
+                title = "Referral Bonus Claimed",
+                subtitle = "Demo reward for ${updated.referralCode}",
+                timestampLabel = nowLabel()
+            )
+            s.copy(
+                currentUser = updated,
+                allUsers = s.allUsers.map { if (it.id == updated.id) updated else it },
+                transactions = listOf(tx) + s.transactions
+            )
+        }
+    }
+
+    fun logout() {
+        _state.update { it.copy(isLoggedIn = false) }
+    }
+
+    fun login(email: String, username: String? = null) {
+        _state.update { s ->
+            val updated = s.currentUser.copy(
+                email = email.trim().ifEmpty { s.currentUser.email },
+                username = username?.trim()?.ifEmpty { s.currentUser.username } ?: s.currentUser.username
+            )
+            s.copy(isLoggedIn = true, currentUser = updated)
+        }
+    }
+
+    fun refreshData() {
+        val stamp = SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault()).format(Date())
+        _state.update { s ->
+            s.copy(
+                leaderboard = s.leaderboard.sortedByDescending { it.totalWinnings },
+                lastUpdatedLabel = stamp
+            )
+        }
+    }
+
+    // ---- Comprehensive Admin Panel Operations ----
+
+    fun adjustUserWallet(userId: String, depositDelta: Double, winningsDelta: Double, bonusDelta: Double) {
+        _state.update { s ->
+            val updatedUsers = s.allUsers.map { u ->
+                if (u.id == userId) {
+                    u.copy(
+                        wallet = u.wallet.copy(
+                            deposit = (u.wallet.deposit + depositDelta).coerceAtLeast(0.0),
+                            winnings = (u.wallet.winnings + winningsDelta).coerceAtLeast(0.0),
+                            bonus = (u.wallet.bonus + bonusDelta).coerceAtLeast(0.0)
+                        )
+                    )
+                } else u
+            }
+            val updatedCurrent = updatedUsers.find { it.id == s.currentUser.id } ?: s.currentUser
+            val netDelta = depositDelta + winningsDelta + bonusDelta
+            val tx = if (netDelta != 0.0) {
+                WalletTransaction(
+                    id = "tx_${UUID.randomUUID().toString().take(8)}",
+                    userId = userId,
+                    type = if (netDelta > 0) TransactionType.DEPOSIT else TransactionType.ENTRY,
+                    amount = kotlin.math.abs(netDelta),
+                    status = TransactionStatus.COMPLETED,
+                    title = if (netDelta > 0) "Admin Credit" else "Admin Deduction",
+                    subtitle = "Manual wallet adjustment",
+                    timestampLabel = nowLabel()
+                )
+            } else null
+            s.copy(
+                allUsers = updatedUsers,
+                currentUser = updatedCurrent,
+                transactions = if (tx != null) listOf(tx) + s.transactions else s.transactions
+            )
+        }
+    }
+
+    fun toggleUserAdmin(userId: String) {
+        _state.update { s ->
+            val updatedUsers = s.allUsers.map { u ->
+                if (u.id == userId) u.copy(isAdmin = !u.isAdmin) else u
+            }
+            val updatedCurrent = updatedUsers.find { it.id == s.currentUser.id } ?: s.currentUser
+            s.copy(allUsers = updatedUsers, currentUser = updatedCurrent)
+        }
+    }
+
+    fun toggleGameMode(modeId: String) {
+        _state.update { s ->
+            s.copy(gameModes = s.gameModes.map { if (it.id == modeId) it.copy(isEnabled = !it.isEnabled) else it })
+        }
+    }
+
+    fun addGameMode(title: String, category: String, artworkKey: String) {
+        if (title.isBlank()) return
+        _state.update { s ->
+            val id = title.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9]+"), "_") + "_${s.gameModes.size + 1}"
+            val item = GameMode(id, "freefire", title.trim().uppercase(), category, category, artworkKey, s.gameModes.size + 1, true)
+            s.copy(gameModes = s.gameModes + item)
+        }
+    }
+
+    fun toggleGameHub(hubId: String) {
+        _state.update { s ->
+            s.copy(gameHubs = s.gameHubs.map { if (it.id == hubId) it.copy(isLive = !it.isLive) else it })
+        }
+    }
+
+    fun addGameHub(name: String, description: String, artworkKey: String) {
+        if (name.isBlank()) return
+        _state.update { s ->
+            val hub = GameHubItem("hub_${UUID.randomUUID().toString().take(6)}", name.trim().uppercase(), description.trim(), artworkKey, true)
+            s.copy(gameHubs = s.gameHubs + hub)
+        }
+    }
+
+    fun fillMatchSlot(matchId: String, username: String, ign: String) {
+        if (username.isBlank() || ign.isBlank()) return
+        _state.update { s ->
+            s.copy(
+                tournaments = s.tournaments.map { m ->
+                    if (m.id == matchId && !m.isFull) {
+                        val taken = m.players.map { it.slot }.toSet()
+                        val slotNum = (1..m.maxPlayers).first { it !in taken }
+                        val newPlayer = PlayerSlot("manual_${UUID.randomUUID().toString().take(6)}", username.trim(), ign.trim(), slotNum)
+                        m.copy(players = (m.players + newPlayer).sortedBy { it.slot })
+                    } else m
+                }
+            )
+        }
+    }
+
+    fun removeMatchSlot(matchId: String, slot: Int) {
+        _state.update { s ->
+            s.copy(
+                tournaments = s.tournaments.map { m ->
+                    if (m.id == matchId) m.copy(players = m.players.filterNot { it.slot == slot }) else m
+                }
+            )
+        }
+    }
+
+    fun addOrUpdateMatchResult(matchId: String, rank: Int, username: String, ign: String, kills: Int, winnings: Int) {
+        if (username.isBlank()) return
+        _state.update { s ->
+            val updatedMatches = s.tournaments.map { m ->
+                if (m.id == matchId) {
+                    val filtered = m.results.filterNot { it.rank == rank && it.username.equals(username, true) }
+                    val row = MatchResultRow(rank, username.trim(), ign.trim().ifEmpty { username.trim() }, kills, winnings)
+                    m.copy(
+                        results = (filtered + row).sortedBy { it.rank },
+                        status = MatchStatus.COMPLETED
+                    )
+                } else m
+            }
+            val updatedUsers = if (winnings > 0) {
+                s.allUsers.map { u ->
+                    if (u.username.equals(username.trim(), true)) {
+                        u.copy(
+                            wallet = u.wallet.copy(winnings = u.wallet.winnings + winnings),
+                            stats = u.stats.copy(
+                                totalKills = u.stats.totalKills + kills,
+                                totalWins = u.stats.totalWins + if (rank == 1) 1 else 0,
+                                totalWinnings = u.stats.totalWinnings + winnings
+                            )
+                        )
+                    } else u
+                }
+            } else s.allUsers
+            val updatedCurrent = updatedUsers.find { it.id == s.currentUser.id } ?: s.currentUser
+            s.copy(tournaments = updatedMatches, allUsers = updatedUsers, currentUser = updatedCurrent)
+        }
+    }
+
+    fun saveAnnouncement(text: String) {
+        if (text.isBlank()) return
+        _state.update { s ->
+            val item = AnnouncementItem("ann_${UUID.randomUUID().toString().take(6)}", text.trim(), true, nowLabel())
+            s.copy(announcements = listOf(item) + s.announcements.map { it.copy(isActive = false) })
+        }
+    }
+
+    fun setActiveAnnouncement(id: String) {
+        _state.update { s ->
+            s.copy(announcements = s.announcements.map { it.copy(isActive = it.id == id) })
+        }
+    }
+
+    fun deleteAnnouncement(id: String) {
+        _state.update { s -> s.copy(announcements = s.announcements.filterNot { it.id == id }) }
+    }
+
+    fun addHomeBanner(title: String, highlight: String, subtitle: String, badge: String) {
+        if (highlight.isBlank()) return
+        _state.update { s ->
+            val b = BannerItem("bn_${UUID.randomUUID().toString().take(6)}", title.trim().ifEmpty { "WELCOME TO" }, highlight.trim().uppercase(), subtitle.trim(), false, badge.trim().ifEmpty { "LIVE" }, true)
+            s.copy(banners = listOf(b) + s.banners)
+        }
+    }
+
+    fun toggleHomeBanner(id: String) {
+        _state.update { s -> s.copy(banners = s.banners.map { if (it.id == id) it.copy(isActive = !it.isActive) else it }) }
+    }
+
+    fun deleteHomeBanner(id: String) {
+        _state.update { s -> s.copy(banners = s.banners.filterNot { it.id == id }) }
+    }
+
+    fun addMatchBanner(title: String, subtitle: String, tag: String, artworkKey: String) {
+        if (title.isBlank()) return
+        _state.update { s ->
+            val mb = MatchBannerItem("mb_${UUID.randomUUID().toString().take(6)}", title.trim(), subtitle.trim(), tag.trim().ifEmpty { "LIVE" }, artworkKey, true)
+            s.copy(matchBanners = listOf(mb) + s.matchBanners)
+        }
+    }
+
+    fun toggleMatchBanner(id: String) {
+        _state.update { s -> s.copy(matchBanners = s.matchBanners.map { if (it.id == id) it.copy(isActive = !it.isActive) else it }) }
+    }
+
+    fun deleteMatchBanner(id: String) {
+        _state.update { s -> s.copy(matchBanners = s.matchBanners.filterNot { it.id == id }) }
+    }
+
+    fun addTopUpDeal(priceRupees: Int, bonusCoins: Int, badge: String) {
+        if (priceRupees <= 0) return
+        _state.update { s ->
+            val deal = TopUpDeal("deal_${UUID.randomUUID().toString().take(6)}", priceRupees + bonusCoins, priceRupees, bonusCoins, badge.trim().ifEmpty { "BEST" }, true)
+            s.copy(topUpDeals = s.topUpDeals + deal)
+        }
+    }
+
+    fun toggleTopUpDeal(id: String) {
+        _state.update { s -> s.copy(topUpDeals = s.topUpDeals.map { if (it.id == id) it.copy(isActive = !it.isActive) else it }) }
+    }
+
+    fun deleteTopUpDeal(id: String) {
+        _state.update { s -> s.copy(topUpDeals = s.topUpDeals.filterNot { it.id == id }) }
+    }
+
+    fun addChallenge(title: String, mode: String, entryFee: Int, reward: Int, challenger: String) {
+        if (title.isBlank()) return
+        _state.update { s ->
+            val item = ChallengeItem("ch_${UUID.randomUUID().toString().take(6)}", title.trim(), mode.trim().ifEmpty { "CS 1V1" }, entryFee, reward, challenger.trim().ifEmpty { "Admin" }, "Open")
+            s.copy(challenges = listOf(item) + s.challenges)
+        }
+    }
+
+    fun toggleChallengeStatus(id: String) {
+        _state.update { s ->
+            s.copy(challenges = s.challenges.map {
+                if (it.id == id) it.copy(status = if (it.status == "Open") "Completed" else "Open") else it
+            })
+        }
+    }
+
+    fun deleteChallenge(id: String) {
+        _state.update { s -> s.copy(challenges = s.challenges.filterNot { it.id == id }) }
+    }
+
+    fun updateTransactionStatus(txId: String, newStatus: TransactionStatus) {
+        _state.update { s ->
+            val target = s.transactions.find { it.id == txId } ?: return@update s
+            val prevStatus = target.status
+            val updatedTxs = s.transactions.map { if (it.id == txId) it.copy(status = newStatus) else it }
+            var updatedUsers = s.allUsers
+            // If approving a pending deposit -> credit user's deposit wallet
+            if (target.type == TransactionType.DEPOSIT && prevStatus != TransactionStatus.COMPLETED && newStatus == TransactionStatus.COMPLETED) {
+                updatedUsers = s.allUsers.map { u ->
+                    if (u.id == target.userId) u.copy(wallet = u.wallet.copy(deposit = u.wallet.deposit + target.amount)) else u
+                }
+            }
+            // If rejecting/failing a pending withdrawal -> refund user's winnings wallet
+            if (target.type == TransactionType.WITHDRAW && prevStatus == TransactionStatus.PENDING && newStatus == TransactionStatus.FAILED) {
+                updatedUsers = s.allUsers.map { u ->
+                    if (u.id == target.userId) u.copy(wallet = u.wallet.copy(winnings = u.wallet.winnings + target.amount)) else u
+                }
+            }
+            val updatedCurrent = updatedUsers.find { it.id == s.currentUser.id } ?: s.currentUser
+            s.copy(transactions = updatedTxs, allUsers = updatedUsers, currentUser = updatedCurrent)
+        }
+    }
+
+    fun addOrUpdateLeaderboard(username: String, ign: String, winnings: Int, kills: Int, wins: Int) {
+        if (username.isBlank()) return
+        _state.update { s ->
+            val existing = s.leaderboard.find { it.username.equals(username.trim(), true) }
+            val next = if (existing != null) {
+                s.leaderboard.map {
+                    if (it.id == existing.id) it.copy(ign = ign.trim().ifEmpty { it.ign }, totalWinnings = winnings, totalKills = kills, totalWins = wins) else it
+                }
+            } else {
+                s.leaderboard + LeaderboardEntry("lb_${UUID.randomUUID().toString().take(6)}", username.trim(), ign.trim().ifEmpty { username.trim() }, winnings, kills, wins, wins + 5)
+            }
+            s.copy(leaderboard = next.sortedByDescending { it.totalWinnings })
+        }
+    }
+
+    fun deleteLeaderboardEntry(id: String) {
+        _state.update { s -> s.copy(leaderboard = s.leaderboard.filterNot { it.id == id }) }
+    }
+
+    fun deleteRule(sectionKey: String, ruleIndex: Int) {
+        _state.update { s ->
+            s.copy(
+                ruleSections = s.ruleSections.map { sec ->
+                    if (sec.key == sectionKey) sec.copy(rules = sec.rules.filterIndexed { idx, _ -> idx != ruleIndex }) else sec
+                }
+            )
+        }
+    }
+
+    fun replySupportTicket(ticketId: String, reply: String, markResolved: Boolean) {
+        _state.update { s ->
+            s.copy(
+                supportTickets = s.supportTickets.map { t ->
+                    if (t.id == ticketId) t.copy(reply = reply.trim(), isResolved = markResolved) else t
+                }
+            )
+        }
+    }
+
+    fun updateAppConfig(config: AppConfig) {
+        _state.update { s -> s.copy(appConfig = config) }
+    }
+
+    // ---- Extended Dark-Maroon Admin Console Operations ----
+
+    private fun logStaff(action: String, staffName: String = "Super Admin") {
+        val log = StaffActivityLog("sa_${UUID.randomUUID().toString().take(6)}", staffName, action, "Just now")
+        _state.update { s -> s.copy(staffActivities = listOf(log) + s.staffActivities) }
+    }
+
+    fun updateNoteReviewStatus(id: String, status: String) {
+        _state.update { s ->
+            s.copy(noteReviews = s.noteReviews.map { if (it.id == id) it.copy(status = status) else it })
+        }
+        logStaff("Marked note review $status")
+    }
+
+    fun addNoteReview(username: String, matchTitle: String, note: String) {
+        if (username.isBlank() || note.isBlank()) return
+        val item = NoteReviewItem("nr_${UUID.randomUUID().toString().take(6)}", username.trim(), matchTitle.trim().ifEmpty { "Custom Match" }, note.trim(), "Pending", "Just now")
+        _state.update { s -> s.copy(noteReviews = listOf(item) + s.noteReviews) }
+    }
+
+    fun processRefund(id: String, approve: Boolean) {
+        _state.update { s ->
+            val target = s.refunds.find { it.id == id } ?: return@update s
+            val newStatus = if (approve) "Refunded" else "Rejected"
+            val updatedRefunds = s.refunds.map { if (it.id == id) it.copy(status = newStatus) else it }
+            var updatedUsers = s.allUsers
+            var updatedTxs = s.transactions
+            if (approve && target.status == "Pending") {
+                updatedUsers = s.allUsers.map { u ->
+                    if (u.id == target.userId || u.username.equals(target.username, true)) {
+                        u.copy(wallet = u.wallet.copy(deposit = u.wallet.deposit + target.amount))
+                    } else u
+                }
+                val tx = WalletTransaction(
+                    id = "tx_${UUID.randomUUID().toString().take(8)}",
+                    userId = target.userId,
+                    type = TransactionType.REFUND,
+                    amount = target.amount,
+                    status = TransactionStatus.COMPLETED,
+                    title = "Refund: ${target.matchTitle}",
+                    subtitle = target.reason,
+                    timestampLabel = nowLabel()
+                )
+                updatedTxs = listOf(tx) + updatedTxs
+            }
+            val updatedCurrent = updatedUsers.find { it.id == s.currentUser.id } ?: s.currentUser
+            s.copy(refunds = updatedRefunds, allUsers = updatedUsers, currentUser = updatedCurrent, transactions = updatedTxs)
+        }
+        logStaff(if (approve) "Approved refund" else "Rejected refund")
+    }
+
+    fun addRefundRequest(username: String, matchTitle: String, amount: Double, reason: String) {
+        if (username.isBlank() || amount <= 0.0) return
+        val uid = _state.value.allUsers.find { it.username.equals(username.trim(), true) }?.id ?: "u_1"
+        val item = RefundItem("rf_${UUID.randomUUID().toString().take(6)}", uid, username.trim(), matchTitle.trim().ifEmpty { "Match" }, amount, reason.trim().ifEmpty { "Admin refund" }, "Pending", "Just now")
+        _state.update { s -> s.copy(refunds = listOf(item) + s.refunds) }
+    }
+
+    fun togglePaymentMethod(id: String) {
+        _state.update { s ->
+            s.copy(paymentMethods = s.paymentMethods.map { if (it.id == id) it.copy(isEnabled = !it.isEnabled) else it })
+        }
+    }
+
+    fun addPaymentMethod(name: String, category: String, details: String, minAmount: Int) {
+        if (name.isBlank()) return
+        val item = PaymentMethodConfig("pm_${UUID.randomUUID().toString().take(6)}", name.trim(), category, details.trim(), minAmount.coerceAtLeast(10), true)
+        _state.update { s -> s.copy(paymentMethods = s.paymentMethods + item) }
+        logStaff("Added payment method: ${name.trim()}")
+    }
+
+    fun deletePaymentMethod(id: String) {
+        _state.update { s -> s.copy(paymentMethods = s.paymentMethods.filterNot { it.id == id }) }
+    }
+
+    fun updatePaymentRequestStatus(id: String, approve: Boolean) {
+        _state.update { s ->
+            val target = s.paymentRequests.find { it.id == id } ?: return@update s
+            val newStatus = if (approve) "Approved" else "Rejected"
+            val updatedReqs = s.paymentRequests.map { if (it.id == id) it.copy(status = newStatus) else it }
+            var updatedUsers = s.allUsers
+            var updatedTxs = s.transactions
+            if (approve && target.status == "Pending") {
+                updatedUsers = s.allUsers.map { u ->
+                    if (u.username.equals(target.username, true)) {
+                        u.copy(wallet = u.wallet.copy(deposit = u.wallet.deposit + target.amount))
+                    } else u
+                }
+                val tx = WalletTransaction(
+                    id = "tx_${UUID.randomUUID().toString().take(8)}",
+                    userId = "u_1",
+                    type = TransactionType.DEPOSIT,
+                    amount = target.amount,
+                    status = TransactionStatus.COMPLETED,
+                    title = "${target.channel} Deposit Approved",
+                    subtitle = "UTR: ${target.utrOrRef} • ${target.username}",
+                    timestampLabel = nowLabel()
+                )
+                updatedTxs = listOf(tx) + updatedTxs
+            }
+            val updatedCurrent = updatedUsers.find { it.id == s.currentUser.id } ?: s.currentUser
+            s.copy(paymentRequests = updatedReqs, allUsers = updatedUsers, currentUser = updatedCurrent, transactions = updatedTxs)
+        }
+        logStaff(if (approve) "Approved payment request" else "Rejected payment request")
+    }
+
+    fun addRedeemCode(code: String, value: Int, maxUses: Int) {
+        if (code.isBlank() || value <= 0) return
+        val item = RedeemCodeItem("rc_${UUID.randomUUID().toString().take(6)}", code.trim().uppercase(), value, maxUses.coerceAtLeast(1), 0, true)
+        _state.update { s -> s.copy(redeemCodes = listOf(item) + s.redeemCodes) }
+        logStaff("Created redeem code ${code.trim().uppercase()}")
+    }
+
+    fun toggleRedeemCode(id: String) {
+        _state.update { s -> s.copy(redeemCodes = s.redeemCodes.map { if (it.id == id) it.copy(isActive = !it.isActive) else it }) }
+    }
+
+    fun deleteRedeemCode(id: String) {
+        _state.update { s -> s.copy(redeemCodes = s.redeemCodes.filterNot { it.id == id }) }
+    }
+
+    fun addEarnTask(title: String, reward: Int, description: String) {
+        if (title.isBlank() || reward <= 0) return
+        val item = EarnTaskItem("et_${UUID.randomUUID().toString().take(6)}", title.trim(), reward, description.trim(), true)
+        _state.update { s -> s.copy(earnTasks = listOf(item) + s.earnTasks) }
+        logStaff("Added earn task: ${title.trim()}")
+    }
+
+    fun toggleEarnTask(id: String) {
+        _state.update { s -> s.copy(earnTasks = s.earnTasks.map { if (it.id == id) it.copy(isActive = !it.isActive) else it }) }
+    }
+
+    fun deleteEarnTask(id: String) {
+        _state.update { s -> s.copy(earnTasks = s.earnTasks.filterNot { it.id == id }) }
+    }
+
+    fun addStaffMember(name: String, role: String, email: String, commissionRate: Int) {
+        if (name.isBlank()) return
+        val item = StaffMember("st_${UUID.randomUUID().toString().take(6)}", name.trim(), role.ifBlank { "Moderator" }, email.trim(), commissionRate.coerceIn(0, 50), 0, true)
+        _state.update { s -> s.copy(staffMembers = listOf(item) + s.staffMembers) }
+        logStaff("Added staff member: ${name.trim()}")
+    }
+
+    fun toggleStaffMember(id: String) {
+        _state.update { s -> s.copy(staffMembers = s.staffMembers.map { if (it.id == id) it.copy(isActive = !it.isActive) else it }) }
+    }
+
+    fun updateStaffCommission(id: String, rate: Int) {
+        _state.update { s ->
+            s.copy(staffMembers = s.staffMembers.map { if (it.id == id) it.copy(commissionRate = rate.coerceIn(0, 50)) else it })
+        }
+        logStaff("Updated staff commission to $rate%")
+    }
+
+    fun processStaffWithdrawal(id: String, approve: Boolean) {
+        _state.update { s ->
+            s.copy(staffWithdrawals = s.staffWithdrawals.map {
+                if (it.id == id) it.copy(status = if (approve) "Approved" else "Rejected") else it
+            })
+        }
+        logStaff(if (approve) "Approved staff payout" else "Rejected staff payout")
+    }
+
+    fun resolveDispute(id: String, winner: String) {
+        _state.update { s ->
+            s.copy(disputes = s.disputes.map {
+                if (it.id == id) it.copy(status = "Resolved", winner = winner) else it
+            })
+        }
+        logStaff("Resolved dispute in favor of $winner")
+    }
+
+    fun addPlayerBadge(username: String, badgeTitle: String, colorHex: Long) {
+        if (username.isBlank() || badgeTitle.isBlank()) return
+        val item = PlayerBadgeItem("pb_${UUID.randomUUID().toString().take(6)}", username.trim(), badgeTitle.trim(), colorHex)
+        _state.update { s -> s.copy(playerBadges = listOf(item) + s.playerBadges) }
+        logStaff("Awarded '$badgeTitle' badge to $username")
+    }
+
+    fun deletePlayerBadge(id: String) {
+        _state.update { s -> s.copy(playerBadges = s.playerBadges.filterNot { it.id == id }) }
+    }
+
+    fun updateAdminExtra(extra: AdminSettingsExtra) {
+        _state.update { s -> s.copy(adminExtra = extra) }
+        logStaff("Updated platform payment/alert settings")
+    }
+
+    fun broadcastRoomAlert(match: Tournament) {
+        val msg = if (match.roomId.isNotBlank()) {
+            "Room ID: ${match.roomId} | Pass: ${match.roomPassword} — Join ${match.title} now!"
+        } else {
+            "${match.title} starts at ${match.timeLabel}. Get ready in the lobby!"
+        }
+        sendNotification("Room Alert: #${match.matchNumber}", msg, NotificationType.ROOM_CREDS)
+        logStaff("Broadcast room alert for Match #${match.matchNumber}")
+    }
+}
+

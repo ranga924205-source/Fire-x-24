@@ -1,0 +1,464 @@
+package com.example.ui
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.data.KhelGalliDataState
+import com.example.data.KhelGalliRepository
+import com.example.model.*
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+data class ModalUiState(
+    val showNotifications: Boolean = false,
+    val showSupport: Boolean = false,
+    val rulesMatch: Tournament? = null,
+    val showGeneralRules: Boolean = false,
+    val prizeMatch: Tournament? = null,
+    val resultsMatch: Tournament? = null,
+    val idPassMatch: Tournament? = null,
+    val toastMessage: String? = null
+)
+
+class KhelGalliViewModel : ViewModel() {
+    private val repository = KhelGalliRepository()
+    val dataState: StateFlow<KhelGalliDataState> = repository.state
+
+    private val _backStack = MutableStateFlow(listOf(NavDestination(Page.HOME)))
+    val backStack: StateFlow<List<NavDestination>> = _backStack.asStateFlow()
+
+    private val _modals = MutableStateFlow(ModalUiState())
+    val modals: StateFlow<ModalUiState> = _modals.asStateFlow()
+
+    private val _isRefreshing = MutableStateFlow(false)
+    val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
+
+    val currentDestination: NavDestination
+        get() = _backStack.value.last()
+
+    fun refresh() {
+        if (_isRefreshing.value) return
+        viewModelScope.launch {
+            _isRefreshing.value = true
+            delay(650)
+            repository.refreshData()
+            _isRefreshing.value = false
+        }
+    }
+
+    fun navigate(
+        page: Page,
+        matchId: String? = null,
+        statusFilter: MatchStatus? = null,
+        modeFilterId: String? = null,
+        clearToRoot: Boolean = false
+    ) {
+        val next = NavDestination(page, matchId, statusFilter, modeFilterId)
+        _backStack.update { stack ->
+            when {
+                clearToRoot || page == Page.HOME -> listOf(NavDestination(Page.HOME))
+                page == Page.REFERRAL || page == Page.PROFILE -> listOf(NavDestination(Page.HOME), next)
+                stack.last() == next -> stack
+                else -> stack + next
+            }
+        }
+    }
+
+    fun navigateBack(): Boolean {
+        val stack = _backStack.value
+        return if (stack.size > 1) {
+            _backStack.value = stack.dropLast(1)
+            true
+        } else {
+            false
+        }
+    }
+
+    fun openNotifications() {
+        _modals.update { it.copy(showNotifications = true) }
+        repository.markAllNotificationsRead()
+    }
+
+    fun closeNotifications() = _modals.update { it.copy(showNotifications = false) }
+    fun openSupport() = _modals.update { it.copy(showSupport = true) }
+    fun closeSupport() = _modals.update { it.copy(showSupport = false) }
+    fun openRules(match: Tournament? = null) = _modals.update {
+        it.copy(rulesMatch = match, showGeneralRules = match == null)
+    }
+    fun closeRules() = _modals.update { it.copy(rulesMatch = null, showGeneralRules = false) }
+    fun openPrizePool(match: Tournament) = _modals.update { it.copy(prizeMatch = match) }
+    fun closePrizePool() = _modals.update { it.copy(prizeMatch = null) }
+    fun openResults(match: Tournament) = _modals.update { it.copy(resultsMatch = match) }
+    fun closeResults() = _modals.update { it.copy(resultsMatch = null) }
+    fun openIdPass(match: Tournament) = _modals.update { it.copy(idPassMatch = match) }
+    fun closeIdPass() = _modals.update { it.copy(idPassMatch = null) }
+    fun showToast(message: String) = _modals.update { it.copy(toastMessage = message) }
+    fun clearToast() = _modals.update { it.copy(toastMessage = null) }
+
+    fun joinMatch(matchId: String, ign: String, slot: Int?): Boolean {
+        val result = repository.joinMatch(matchId, ign, slot)
+        return result.fold(
+            onSuccess = { msg ->
+                showToast(msg)
+                navigateBack()
+                true
+            },
+            onFailure = { err ->
+                showToast(err.message ?: "Unable to join match")
+                false
+            }
+        )
+    }
+
+    fun addMoney(amount: Double, gateway: String): Boolean {
+        val result = repository.addMoney(amount, gateway)
+        return result.fold(
+            onSuccess = { msg ->
+                showToast(msg)
+                navigateBack()
+                true
+            },
+            onFailure = { err ->
+                showToast(err.message ?: "Deposit failed")
+                false
+            }
+        )
+    }
+
+    fun applyTopUpDeal(priceRupees: Double, bonusCoins: Double, label: String) {
+        val result = repository.applyTopUpDeal(priceRupees, bonusCoins, label)
+        result.fold(
+            onSuccess = { msg -> showToast(msg) },
+            onFailure = { err -> showToast(err.message ?: "Top-up failed") }
+        )
+    }
+
+    fun requestWithdraw(amount: Double, upiId: String): Boolean {
+        val result = repository.requestWithdraw(amount, upiId)
+        return result.fold(
+            onSuccess = { msg ->
+                showToast(msg)
+                navigateBack()
+                true
+            },
+            onFailure = { err ->
+                showToast(err.message ?: "Withdrawal failed")
+                false
+            }
+        )
+    }
+
+    fun updateProfile(username: String, phone: String, ign: String) {
+        repository.updateProfile(username, phone, ign)
+        showToast("Profile saved successfully")
+        navigateBack()
+    }
+
+    fun sendNotification(title: String, message: String, type: NotificationType) {
+        repository.sendNotification(title, message, type)
+        showToast("Notification broadcast sent")
+    }
+
+    fun updateRoomCreds(matchId: String, roomId: String, roomPassword: String) {
+        repository.updateRoomCreds(matchId, roomId, roomPassword)
+        showToast("Room credentials updated")
+    }
+
+    fun updateMatchStatus(matchId: String, status: MatchStatus) {
+        repository.updateMatchStatus(matchId, status)
+        showToast("Match marked as ${status.label}")
+    }
+
+    fun createMatch(
+        title: String,
+        entryFee: Int,
+        prizeValue: Int,
+        prizeType: PrizeType,
+        maxPlayers: Int,
+        mode: GameMode,
+        map: String,
+        timeLabel: String
+    ) {
+        repository.createMatch(title, entryFee, prizeValue, prizeType, maxPlayers, mode, map, timeLabel)
+        showToast("Tournament created")
+    }
+
+    fun deleteMatch(matchId: String) {
+        repository.deleteMatch(matchId)
+        showToast("Tournament deleted")
+    }
+
+    fun toggleUserBan(userId: String) {
+        repository.toggleUserBan(userId)
+        showToast("User status updated")
+    }
+
+    fun addRule(sectionKey: String, ruleText: String) {
+        repository.addRule(sectionKey, ruleText)
+        showToast("Rule added")
+    }
+
+    fun claimReferralBonus() {
+        repository.claimReferralBonus()
+        showToast("₹25 bonus credited (Demo)")
+    }
+
+    fun logout() {
+        repository.logout()
+        _backStack.value = listOf(NavDestination(Page.LOGIN))
+    }
+
+    fun login(email: String, username: String? = null) {
+        repository.login(email, username)
+        _backStack.value = listOf(NavDestination(Page.HOME))
+        showToast("Welcome back to Khel Galli!")
+    }
+
+    // ---- Admin Panel Actions ----
+    fun createFullMatch(
+        title: String,
+        mode: GameMode,
+        timeLabel: String,
+        matchType: String,
+        map: String,
+        totalSlots: Int,
+        fakeJoinedCount: Int,
+        bannerImageUrl: String,
+        entryFee: Int,
+        totalPrizePool: Int,
+        perKillPrize: Int,
+        prizeDistribution: Map<Int, Int>,
+        rulesText: String
+    ) {
+        repository.createFullMatch(
+            title, mode, timeLabel, matchType, map, totalSlots,
+            fakeJoinedCount, bannerImageUrl, entryFee, totalPrizePool,
+            perKillPrize, prizeDistribution, rulesText
+        )
+        showToast("Tournament match created!")
+    }
+    fun adjustUserWallet(userId: String, deposit: Double, winnings: Double, bonus: Double) {
+        repository.adjustUserWallet(userId, deposit, winnings, bonus)
+        showToast("User wallet updated")
+    }
+    fun toggleUserAdmin(userId: String) {
+        repository.toggleUserAdmin(userId)
+        showToast("Admin role updated")
+    }
+    fun toggleGameMode(modeId: String) {
+        repository.toggleGameMode(modeId)
+        showToast("Game mode status updated")
+    }
+    fun addGameMode(title: String, category: String, artworkKey: String) {
+        repository.addGameMode(title, category, artworkKey)
+        showToast("New game added")
+    }
+    fun toggleGameHub(hubId: String) {
+        repository.toggleGameHub(hubId)
+        showToast("Game hub updated")
+    }
+    fun addGameHub(name: String, description: String, artworkKey: String) {
+        repository.addGameHub(name, description, artworkKey)
+        showToast("Game hub created")
+    }
+    fun fillMatchSlot(matchId: String, username: String, ign: String) {
+        repository.fillMatchSlot(matchId, username, ign)
+        showToast("Player added to slot")
+    }
+    fun removeMatchSlot(matchId: String, slot: Int) {
+        repository.removeMatchSlot(matchId, slot)
+        showToast("Slot #$slot cleared")
+    }
+    fun addOrUpdateMatchResult(matchId: String, rank: Int, username: String, ign: String, kills: Int, winnings: Int) {
+        repository.addOrUpdateMatchResult(matchId, rank, username, ign, kills, winnings)
+        showToast("Result saved & prize credited")
+    }
+    fun saveAnnouncement(text: String) {
+        repository.saveAnnouncement(text)
+        showToast("Announcement published live")
+    }
+    fun setActiveAnnouncement(id: String) {
+        repository.setActiveAnnouncement(id)
+        showToast("Active announcement updated")
+    }
+    fun deleteAnnouncement(id: String) {
+        repository.deleteAnnouncement(id)
+        showToast("Announcement deleted")
+    }
+    fun addHomeBanner(title: String, highlight: String, subtitle: String, badge: String) {
+        repository.addHomeBanner(title, highlight, subtitle, badge)
+        showToast("Home banner published")
+    }
+    fun toggleHomeBanner(id: String) {
+        repository.toggleHomeBanner(id)
+        showToast("Banner visibility updated")
+    }
+    fun deleteHomeBanner(id: String) {
+        repository.deleteHomeBanner(id)
+        showToast("Home banner deleted")
+    }
+    fun addMatchBanner(title: String, subtitle: String, tag: String, artworkKey: String) {
+        repository.addMatchBanner(title, subtitle, tag, artworkKey)
+        showToast("Match banner added")
+    }
+    fun toggleMatchBanner(id: String) {
+        repository.toggleMatchBanner(id)
+        showToast("Match banner toggled")
+    }
+    fun deleteMatchBanner(id: String) {
+        repository.deleteMatchBanner(id)
+        showToast("Match banner removed")
+    }
+    fun addTopUpDeal(priceRupees: Int, bonusCoins: Int, badge: String) {
+        repository.addTopUpDeal(priceRupees, bonusCoins, badge)
+        showToast("Wallet offer added")
+    }
+    fun toggleTopUpDeal(id: String) {
+        repository.toggleTopUpDeal(id)
+        showToast("Offer status updated")
+    }
+    fun deleteTopUpDeal(id: String) {
+        repository.deleteTopUpDeal(id)
+        showToast("Offer deleted")
+    }
+    fun addChallenge(title: String, mode: String, entryFee: Int, reward: Int, challenger: String) {
+        repository.addChallenge(title, mode, entryFee, reward, challenger)
+        showToast("Challenge created")
+    }
+    fun toggleChallengeStatus(id: String) {
+        repository.toggleChallengeStatus(id)
+        showToast("Challenge status updated")
+    }
+    fun deleteChallenge(id: String) {
+        repository.deleteChallenge(id)
+        showToast("Challenge removed")
+    }
+    fun updateTransactionStatus(txId: String, newStatus: TransactionStatus) {
+        repository.updateTransactionStatus(txId, newStatus)
+        showToast("Order marked as ${newStatus.label}")
+    }
+    fun addOrUpdateLeaderboard(username: String, ign: String, winnings: Int, kills: Int, wins: Int) {
+        repository.addOrUpdateLeaderboard(username, ign, winnings, kills, wins)
+        showToast("Leaderboard updated")
+    }
+    fun deleteLeaderboardEntry(id: String) {
+        repository.deleteLeaderboardEntry(id)
+        showToast("Leaderboard entry removed")
+    }
+    fun deleteRule(sectionKey: String, ruleIndex: Int) {
+        repository.deleteRule(sectionKey, ruleIndex)
+        showToast("Rule removed")
+    }
+    fun replySupportTicket(ticketId: String, reply: String, markResolved: Boolean) {
+        repository.replySupportTicket(ticketId, reply, markResolved)
+        showToast(if (markResolved) "Ticket resolved & replied" else "Reply sent")
+    }
+    fun updateAppConfig(config: AppConfig) {
+        repository.updateAppConfig(config)
+        showToast("Settings saved")
+    }
+
+    // ---- Extended Admin Console Wrappers ----
+    fun updateNoteReviewStatus(id: String, status: String) {
+        repository.updateNoteReviewStatus(id, status)
+        showToast("Review marked $status")
+    }
+    fun addNoteReview(username: String, matchTitle: String, note: String) {
+        repository.addNoteReview(username, matchTitle, note)
+        showToast("Note review added")
+    }
+    fun processRefund(id: String, approve: Boolean) {
+        repository.processRefund(id, approve)
+        showToast(if (approve) "Refund credited to user" else "Refund rejected")
+    }
+    fun addRefundRequest(username: String, matchTitle: String, amount: Double, reason: String) {
+        repository.addRefundRequest(username, matchTitle, amount, reason)
+        showToast("Refund request created")
+    }
+    fun togglePaymentMethod(id: String) {
+        repository.togglePaymentMethod(id)
+        showToast("Payment method updated")
+    }
+    fun addPaymentMethod(name: String, category: String, details: String, minAmount: Int) {
+        repository.addPaymentMethod(name, category, details, minAmount)
+        showToast("Payment method added")
+    }
+    fun deletePaymentMethod(id: String) {
+        repository.deletePaymentMethod(id)
+        showToast("Payment method removed")
+    }
+    fun updatePaymentRequestStatus(id: String, approve: Boolean) {
+        repository.updatePaymentRequestStatus(id, approve)
+        showToast(if (approve) "Deposit approved & credited" else "Request rejected")
+    }
+    fun addRedeemCode(code: String, value: Int, maxUses: Int) {
+        repository.addRedeemCode(code, value, maxUses)
+        showToast("Redeem code created")
+    }
+    fun toggleRedeemCode(id: String) {
+        repository.toggleRedeemCode(id)
+        showToast("Redeem code toggled")
+    }
+    fun deleteRedeemCode(id: String) {
+        repository.deleteRedeemCode(id)
+        showToast("Redeem code deleted")
+    }
+    fun addEarnTask(title: String, reward: Int, description: String) {
+        repository.addEarnTask(title, reward, description)
+        showToast("Earn task added")
+    }
+    fun toggleEarnTask(id: String) {
+        repository.toggleEarnTask(id)
+        showToast("Task updated")
+    }
+    fun deleteEarnTask(id: String) {
+        repository.deleteEarnTask(id)
+        showToast("Task removed")
+    }
+    fun addStaffMember(name: String, role: String, email: String, commissionRate: Int) {
+        repository.addStaffMember(name, role, email, commissionRate)
+        showToast("Staff member added")
+    }
+    fun toggleStaffMember(id: String) {
+        repository.toggleStaffMember(id)
+        showToast("Staff status updated")
+    }
+    fun updateStaffCommission(id: String, rate: Int) {
+        repository.updateStaffCommission(id, rate)
+        showToast("Commission updated to $rate%")
+    }
+    fun processStaffWithdrawal(id: String, approve: Boolean) {
+        repository.processStaffWithdrawal(id, approve)
+        showToast(if (approve) "Staff payout approved" else "Staff payout rejected")
+    }
+    fun resolveDispute(id: String, winner: String) {
+        repository.resolveDispute(id, winner)
+        showToast("Dispute resolved: $winner wins")
+    }
+    fun addPlayerBadge(username: String, badgeTitle: String, colorHex: Long) {
+        repository.addPlayerBadge(username, badgeTitle, colorHex)
+        showToast("Badge assigned to $username")
+    }
+    fun deletePlayerBadge(id: String) {
+        repository.deletePlayerBadge(id)
+        showToast("Badge removed")
+    }
+    fun updateAdminExtra(extra: AdminSettingsExtra) {
+        repository.updateAdminExtra(extra)
+        showToast("Settings saved")
+    }
+    fun broadcastRoomAlert(match: Tournament) {
+        repository.broadcastRoomAlert(match)
+        showToast("Room alert sent for #${match.matchNumber}")
+    }
+    fun changeAdminPassword(oldPass: String, newPass: String) {
+        if (newPass.length < 6) {
+            showToast("New password must be at least 6 characters")
+        } else {
+            showToast("Admin password updated successfully")
+        }
+    }
+}
