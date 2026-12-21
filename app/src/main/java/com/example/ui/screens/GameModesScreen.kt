@@ -63,7 +63,7 @@ fun GameModesScreen(
     val screenTitle = if (isClashOnly) "CLASH SQUAD" else "FREE FIRE"
 
     val cards = remember(state.tournaments, isClashOnly) {
-        val activeTournaments = state.tournaments.filter { it.status != MatchStatus.COMPLETED }
+        val activeTournaments = state.tournaments.filter { it.status == MatchStatus.UPCOMING || it.status == MatchStatus.ONGOING }
         val brCount = activeTournaments.count { it.section.equals("Battle Royale", ignoreCase = true) }
         val cs1Count = activeTournaments.count { it.modeId == "cs_solo" }
         val lw1Count = activeTournaments.count { it.modeId == "lone_wolf_solo" }

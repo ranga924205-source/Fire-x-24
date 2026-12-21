@@ -71,4 +71,25 @@ object AdminSeedData {
         PlayerBadgeItem("pb_2", "PRO_ARJUN", "Headshot King", 0xFFEF4444),
         PlayerBadgeItem("pb_3", "SNIPER_RAJ", "Verified Pro", 0xFF3B82F6)
     )
+
+    val homeFeaturedModes = listOf(
+        HomeFeaturedMode(
+            id = "home_mode_1",
+            titleTop = "FREE FIRE",
+            titleBottom = "MAX ARENA",
+            badgeText = "FairPlay : ON",
+            category = "All",
+            artworkKey = "lw",
+            isEnabled = true
+        ),
+        HomeFeaturedMode(
+            id = "home_mode_2",
+            titleTop = "CLASH",
+            titleBottom = "SQUAD 4V4",
+            badgeText = "FairPlay : ON",
+            category = "Clash Squad",
+            artworkKey = "br",
+            isEnabled = true
+        )
+    )
 }

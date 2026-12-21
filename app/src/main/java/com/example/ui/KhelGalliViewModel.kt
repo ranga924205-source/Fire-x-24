@@ -461,4 +461,98 @@ class KhelGalliViewModel : ViewModel() {
             showToast("Admin password updated successfully")
         }
     }
+
+    // ---- Manage Matches Table Actions ----
+    fun cancelMatchWithRefund(matchId: String) {
+        val refunded = repository.cancelMatchWithRefund(matchId)
+        showToast(if (refunded > 0) "Match cancelled & $refunded players refunded" else "Match cancelled")
+    }
+    fun cancelAllActiveMatchesWithRefund() {
+        val count = repository.cancelAllActiveMatchesWithRefund()
+        showToast(if (count > 0) "Cancelled $count active matches with refunds" else "No active matches to cancel")
+    }
+    fun deleteMatchesByStatus(status: MatchStatus) {
+        val count = repository.deleteMatchesByStatus(status)
+        showToast(if (count > 0) "Deleted $count ${status.label} matches" else "No ${status.label} matches found")
+    }
+    fun duplicateMatch(matchId: String) {
+        repository.duplicateMatch(matchId)
+        showToast("Match duplicated for +1 day")
+    }
+    fun shiftMatchByOneDay(matchId: String) {
+        repository.shiftMatchByOneDay(matchId)
+        showToast("Match rescheduled +1 day")
+    }
+    fun updateMatchDetails(
+        matchId: String,
+        title: String,
+        entryFee: Int,
+        prizePool: Int,
+        perKill: Int,
+        maxPlayers: Int,
+        map: String,
+        timeLabel: String,
+        roomId: String,
+        roomPassword: String,
+        status: MatchStatus
+    ) {
+        repository.updateMatchDetails(matchId, title, entryFee, prizePool, perKill, maxPlayers, map, timeLabel, roomId, roomPassword, status)
+        showToast("Match updated")
+    }
+    fun quickGenerateMatches(
+        mode: GameMode,
+        count: Int,
+        entryFee: Int,
+        prizePool: Int,
+        perKill: Int,
+        maxPlayers: Int,
+        map: String
+    ) {
+        repository.quickGenerateMatches(mode, count, entryFee, prizePool, perKill, maxPlayers, map)
+        showToast("Generated $count matches!")
+    }
+
+    fun updateFullMatch(
+        matchId: String,
+        title: String,
+        mode: GameMode,
+        timeLabel: String,
+        matchType: String,
+        map: String,
+        totalSlots: Int,
+        fakeJoinedCount: Int,
+        bannerImageUrl: String,
+        entryFee: Int,
+        totalPrizePool: Int,
+        perKillPrize: Int,
+        prizeDistribution: Map<Int, Int>,
+        rulesText: String
+    ) {
+        repository.updateFullMatch(
+            matchId, title, mode, timeLabel, matchType, map, totalSlots,
+            fakeJoinedCount, bannerImageUrl, entryFee, totalPrizePool,
+            perKillPrize, prizeDistribution, rulesText
+        )
+        showToast("Match updated successfully!")
+    }
+
+    fun saveMatchRoomOnly(matchId: String, roomId: String, roomPassword: String) {
+        repository.saveMatchRoomOnly(matchId, roomId, roomPassword)
+        showToast("Room ID & Password saved!")
+    }
+
+    fun saveMatchResultInfo(
+        matchId: String,
+        status: MatchStatus,
+        resultImageUrl: String,
+        note: String
+    ) {
+        repository.saveMatchResultInfo(matchId, status, resultImageUrl, note)
+        showToast("Result saved (${status.label})")
+    }
+
+    fun updateHomeFeaturedMode(updated: HomeFeaturedMode) {
+        repository.updateHomeFeaturedMode(updated)
+        showToast("Home mode card updated!")
+    }
 }

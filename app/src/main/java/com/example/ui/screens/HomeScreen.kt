@@ -29,6 +29,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.KhelGalliDataState
 import com.example.model.GameMode
@@ -206,32 +207,30 @@ fun HomeScreen(
             }
         }
 
-        // 6. Featured 2-Column Large Game Cards matching screenshot
-        item {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                FeaturedEsportsCard(
-                    titleTop = "FREE FIRE",
-                    titleBottom = "MAX ARENA",
-                    artworkRes = R.drawable.img_mode_lw_1797776553213,
-                    accentTint = KgRedPrimary,
-                    tag = "featured_freefire_card",
-                    onClick = { onOpenEsportsCategory("All") },
-                    modifier = Modifier.weight(1f)
-                )
-                FeaturedEsportsCard(
-                    titleTop = "CLASH",
-                    titleBottom = "SQUAD 4V4",
-                    artworkRes = R.drawable.img_mode_br_1797776551791,
-                    accentTint = Color(0xFFB45309),
-                    tag = "featured_cs_card",
-                    onClick = { onOpenEsportsCategory("Clash Squad") },
-                    modifier = Modifier.weight(1f)
-                )
+        // 6. Featured Home Mode Cards (live-managed from Admin Panel → Home Modes)
+        val enabledHomeModes = state.homeFeaturedModes.filter { it.isEnabled }
+        if (enabledHomeModes.isNotEmpty()) {
+            item {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    enabledHomeModes.forEachIndexed { idx, mode ->
+                        FeaturedEsportsCard(
+                            titleTop = mode.titleTop,
+                            titleBottom = mode.titleBottom,
+                            badgeText = mode.badgeText,
+                            artworkRes = artworkResFor(mode.artworkKey),
+                            customImageUrl = mode.customImageUrl,
+                            accentTint = if (idx % 2 == 0) KgRedPrimary else Color(0xFFB45309),
+                            tag = "featured_mode_card_${mode.id}",
+                            onClick = { onOpenEsportsCategory(mode.category) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
             }
         }
 
@@ -369,7 +368,9 @@ private fun QuickActionTile(
 private fun FeaturedEsportsCard(
     titleTop: String,
     titleBottom: String,
+    badgeText: String,
     artworkRes: Int,
+    customImageUrl: String,
     accentTint: Color,
     tag: String,
     onClick: () -> Unit,
@@ -386,12 +387,21 @@ private fun FeaturedEsportsCard(
             .testTag(tag)
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
-            Image(
-                painter = painterResource(artworkRes),
-                contentDescription = "$titleTop $titleBottom",
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
-            )
+            if (customImageUrl.isNotBlank()) {
+                AsyncImage(
+                    model = customImageUrl,
+                    contentDescription = "$titleTop $titleBottom",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                Image(
+                    painter = painterResource(artworkRes),
+                    contentDescription = "$titleTop $titleBottom",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -406,29 +416,31 @@ private fun FeaturedEsportsCard(
                     )
             )
 
-            // Red "FairPlay : ON" pill badge at top-left
-            Row(
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(10.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(KgRedPrimary)
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Verified,
-                    contentDescription = null,
-                    tint = KgLiveGreen,
-                    modifier = Modifier.size(12.dp)
-                )
-                Text(
-                    text = "FairPlay : ON",
-                    color = KgWhite,
-                    fontSize = 9.5.sp,
-                    fontWeight = FontWeight.Bold
-                )
+            // Red badge pill at top-left (only shown if non-blank)
+            if (badgeText.isNotBlank()) {
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(10.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(KgRedPrimary)
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Verified,
+                        contentDescription = null,
+                        tint = KgLiveGreen,
+                        modifier = Modifier.size(12.dp)
+                    )
+                    Text(
+                        text = badgeText,
+                        color = KgWhite,
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
             }
 
             // Title at bottom-left

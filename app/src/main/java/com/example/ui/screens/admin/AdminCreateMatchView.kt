@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.data.KhelGalliDataState
 import com.example.model.GameMode
+import com.example.model.Tournament
 import com.example.ui.KhelGalliViewModel
 import com.example.ui.theme.OutfitFontFamily
 import java.text.SimpleDateFormat
@@ -45,32 +46,76 @@ private data class RankPrizeRow(
     val amount: String = ""
 )
 
+private fun buildRankRowsFromDistribution(dist: Map<Int, Int>): List<RankPrizeRow> {
+    if (dist.isEmpty()) return listOf(RankPrizeRow(id = 1L, fromRank = "1", toRank = "1", amount = ""))
+    val sorted = dist.entries.sortedBy { it.key }
+    val rows = mutableListOf<RankPrizeRow>()
+    var idCounter = 1L
+    var startRank = sorted[0].key
+    var endRank = sorted[0].key
+    var amount = sorted[0].value
+    for (i in 1 until sorted.size) {
+        val entry = sorted[i]
+        if (entry.key == endRank + 1 && entry.value == amount) {
+            endRank = entry.key
+        } else {
+            rows.add(RankPrizeRow(idCounter++, startRank.toString(), endRank.toString(), amount.toString()))
+            startRank = entry.key
+            endRank = entry.key
+            amount = entry.value
+        }
+    }
+    rows.add(RankPrizeRow(idCounter, startRank.toString(), endRank.toString(), amount.toString()))
+    return rows
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AdminCreateMatchView(
     state: KhelGalliDataState,
     vm: KhelGalliViewModel,
+    editingMatch: Tournament? = null,
     onDone: () -> Unit
 ) {
+    val isEditing = editingMatch != null
     val context = LocalContext.current
     val scrollState = rememberScrollState()
 
     // Section 1: Match Details
-    var title by remember { mutableStateOf("") }
-    var selectedMode by remember { mutableStateOf<GameMode?>(null) }
+    var title by remember(editingMatch?.id) { mutableStateOf(editingMatch?.title ?: "") }
+    var selectedMode by remember(editingMatch?.id) {
+        mutableStateOf<GameMode?>(
+            if (editingMatch != null) {
+                state.gameModes.find { it.id == editingMatch.modeId }
+                    ?: state.gameModes.find { it.title.equals(editingMatch.mode, ignoreCase = true) }
+            } else null
+        )
+    }
     var categoryExpanded by remember { mutableStateOf(false) }
 
     val cal = remember { Calendar.getInstance().apply { add(Calendar.HOUR_OF_DAY, 1) } }
     val dateFmt = remember { SimpleDateFormat("MM/dd/yyyy, h:mm a", Locale.US) }
-    var matchTimeLabel by remember { mutableStateOf(dateFmt.format(cal.time)) }
+    var matchTimeLabel by remember(editingMatch?.id) {
+        mutableStateOf(editingMatch?.timeLabel?.ifBlank { dateFmt.format(cal.time) } ?: dateFmt.format(cal.time))
+    }
 
-    var matchType by remember { mutableStateOf("Solo") }
+    var matchType by remember(editingMatch?.id) {
+        mutableStateOf(
+            editingMatch?.matchTypeLabel?.ifBlank {
+                when {
+                    editingMatch.mode.contains("SQUAD", true) -> "Squad"
+                    editingMatch.mode.contains("DUO", true) -> "Duo"
+                    else -> "Solo"
+                }
+            } ?: "Solo"
+        )
+    }
     var typeExpanded by remember { mutableStateOf(false) }
 
-    var mapName by remember { mutableStateOf("") }
-    var totalSlots by remember { mutableStateOf("48") }
-    var fakeJoinedCount by remember { mutableStateOf("0") }
-    var bannerUrl by remember { mutableStateOf("") }
+    var mapName by remember(editingMatch?.id) { mutableStateOf(editingMatch?.map ?: "") }
+    var totalSlots by remember(editingMatch?.id) { mutableStateOf(editingMatch?.maxPlayers?.toString() ?: "48") }
+    var fakeJoinedCount by remember(editingMatch?.id) { mutableStateOf(editingMatch?.fakeJoinedCount?.toString() ?: "0") }
+    var bannerUrl by remember(editingMatch?.id) { mutableStateOf(editingMatch?.bannerImageUrl ?: "") }
 
     // Zero-permission Android Photo Picker for Banner Upload
     val photoPicker = rememberLauncherForActivityResult(
@@ -82,15 +127,17 @@ fun AdminCreateMatchView(
     }
 
     // Section 2: Prize Details
-    var entryFee by remember { mutableStateOf("0") }
-    var totalPrizePool by remember { mutableStateOf("0") }
-    var perKillPrize by remember { mutableStateOf("0") }
+    var entryFee by remember(editingMatch?.id) { mutableStateOf(editingMatch?.entryFee?.toString() ?: "0") }
+    var totalPrizePool by remember(editingMatch?.id) { mutableStateOf(editingMatch?.prizePool?.toString() ?: "0") }
+    var perKillPrize by remember(editingMatch?.id) { mutableStateOf(editingMatch?.perKillAmount?.toString() ?: "0") }
 
     // Section 3: Rank-wise Prize Distribution
-    var rankRows by remember {
-        mutableStateOf(listOf(RankPrizeRow(id = 1L, fromRank = "1", toRank = "1", amount = "")))
+    val initialRows = remember(editingMatch?.id) {
+        if (editingMatch != null) buildRankRowsFromDistribution(editingMatch.prizeDistribution)
+        else listOf(RankPrizeRow(id = 1L, fromRank = "1", toRank = "1", amount = ""))
     }
-    var nextRowId by remember { mutableLongStateOf(2L) }
+    var rankRows by remember(editingMatch?.id) { mutableStateOf(initialRows) }
+    var nextRowId by remember(editingMatch?.id) { mutableLongStateOf((initialRows.maxOfOrNull { it.id } ?: 1L) + 1L) }
 
     val totalAllocated = remember(rankRows) {
         rankRows.sumOf { row ->
@@ -104,7 +151,16 @@ fun AdminCreateMatchView(
     val isOverAllocated = prizePoolInt > 0 && totalAllocated > prizePoolInt
 
     // Section 4: Rules / Description
-    var rulesText by remember { mutableStateOf("- Rule 1\n- Rule 2\n- Rule 3") }
+    var rulesText by remember(editingMatch?.id) {
+        mutableStateOf(
+            when {
+                editingMatch == null -> "- Rule 1\n- Rule 2\n- Rule 3"
+                editingMatch.customRules.isNotEmpty() -> editingMatch.customRules.joinToString("\n") { "- $it" }
+                editingMatch.description.isNotBlank() -> editingMatch.description
+                else -> "- Rule 1\n- Rule 2\n- Rule 3"
+            }
+        )
+    }
 
     fun openDateTimePicker() {
         DatePickerDialog(
@@ -150,7 +206,7 @@ fun AdminCreateMatchView(
                     Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = Color.White)
                 }
                 Text(
-                    text = "Create New Match",
+                    text = if (isEditing) "Edit Match" else "Create New Match",
                     fontFamily = OutfitFontFamily,
                     fontSize = 18.sp,
                     fontWeight = FontWeight.ExtraBold,
@@ -601,21 +657,40 @@ fun AdminCreateMatchView(
                             }
                         }
                     }
-                    vm.createFullMatch(
-                        title = title,
-                        mode = chosenMode,
-                        timeLabel = matchTimeLabel,
-                        matchType = matchType,
-                        map = mapName,
-                        totalSlots = totalSlots.toIntOrNull() ?: 48,
-                        fakeJoinedCount = fakeJoinedCount.toIntOrNull() ?: 0,
-                        bannerImageUrl = bannerUrl,
-                        entryFee = entryFee.toIntOrNull() ?: 0,
-                        totalPrizePool = prizePoolInt,
-                        perKillPrize = perKillPrize.toIntOrNull() ?: 0,
-                        prizeDistribution = dist,
-                        rulesText = rulesText
-                    )
+                    if (editingMatch != null) {
+                        vm.updateFullMatch(
+                            matchId = editingMatch.id,
+                            title = title,
+                            mode = chosenMode,
+                            timeLabel = matchTimeLabel,
+                            matchType = matchType,
+                            map = mapName,
+                            totalSlots = totalSlots.toIntOrNull() ?: editingMatch.maxPlayers,
+                            fakeJoinedCount = fakeJoinedCount.toIntOrNull() ?: 0,
+                            bannerImageUrl = bannerUrl,
+                            entryFee = entryFee.toIntOrNull() ?: 0,
+                            totalPrizePool = prizePoolInt,
+                            perKillPrize = perKillPrize.toIntOrNull() ?: 0,
+                            prizeDistribution = dist,
+                            rulesText = rulesText
+                        )
+                    } else {
+                        vm.createFullMatch(
+                            title = title,
+                            mode = chosenMode,
+                            timeLabel = matchTimeLabel,
+                            matchType = matchType,
+                            map = mapName,
+                            totalSlots = totalSlots.toIntOrNull() ?: 48,
+                            fakeJoinedCount = fakeJoinedCount.toIntOrNull() ?: 0,
+                            bannerImageUrl = bannerUrl,
+                            entryFee = entryFee.toIntOrNull() ?: 0,
+                            totalPrizePool = prizePoolInt,
+                            perKillPrize = perKillPrize.toIntOrNull() ?: 0,
+                            prizeDistribution = dist,
+                            rulesText = rulesText
+                        )
+                    }
                     onDone()
                 },
                 shape = RoundedCornerShape(14.dp),
@@ -627,7 +702,7 @@ fun AdminCreateMatchView(
                     .testTag("submit_create_match_button")
             ) {
                 Text(
-                    text = "Create Match",
+                    text = if (isEditing) "Save Changes" else "Create Match",
                     fontFamily = OutfitFontFamily,
                     fontSize = 16.sp,
                     fontWeight = FontWeight.ExtraBold

@@ -225,78 +225,33 @@ fun AdminGamesView(state: KhelGalliDataState, vm: KhelGalliViewModel) {
 @Composable
 fun AdminMatchesView(state: KhelGalliDataState, vm: KhelGalliViewModel) {
     var showCreate by remember { mutableStateOf(false) }
-    var roomEditMatch by remember { mutableStateOf<Tournament?>(null) }
+    var editingMatch by remember { mutableStateOf<Tournament?>(null) }
 
-    if (showCreate) {
-        AdminCreateMatchView(state = state, vm = vm, onDone = { showCreate = false })
+    if (showCreate || editingMatch != null) {
+        AdminCreateMatchView(
+            state = state,
+            vm = vm,
+            editingMatch = editingMatch,
+            onDone = {
+                showCreate = false
+                editingMatch = null
+            }
+        )
         return
     }
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize().background(AdminBackgroundBrush),
-        contentPadding = PaddingValues(14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        item {
-            AdminSectionHeader("Matches", "${state.tournaments.size} tournaments", actionLabel = "+ New Match", onAction = { showCreate = true })
+    AdminManageMatchesView(
+        state = state,
+        vm = vm,
+        onCreateNewMatch = {
+            editingMatch = null
+            showCreate = true
+        },
+        onEditMatch = { match ->
+            editingMatch = match
+            showCreate = false
         }
-        items(state.tournaments, key = { it.id }) { m ->
-            AdminWhiteCard(topAccentColor = when (m.status) { MatchStatus.ONGOING -> AdminMint; MatchStatus.UPCOMING -> AdminBlue; MatchStatus.COMPLETED -> AdminCoral }) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("#${m.matchNumber} ${m.title}", fontWeight = FontWeight.ExtraBold, fontSize = 14.sp, color = AdminTextPrimary)
-                        Text("${m.mode} • ${m.map} • Entry ₹${m.entryFee} • ${m.displayedPlayersCount}/${m.maxPlayers}", fontSize = 11.sp, color = AdminTextMuted)
-                        if (m.roomId.isNotEmpty()) {
-                            Text("Room: ${m.roomId} | Pass: ${m.roomPassword}", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = AdminSkyStrip)
-                        }
-                    }
-                    IconButton(onClick = { vm.deleteMatch(m.id) }) {
-                        Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete", tint = AdminRedAccent, modifier = Modifier.size(20.dp))
-                    }
-                }
-                Spacer(modifier = Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    MatchStatus.entries.forEach { st ->
-                        val active = m.status == st
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(if (active) AdminCoral else AdminFieldBg)
-                                .border(1.dp, if (active) AdminCoral else AdminCardBorder, RoundedCornerShape(8.dp))
-                                .clickable { vm.updateMatchStatus(m.id, st) }
-                                .padding(horizontal = 10.dp, vertical = 6.dp)
-                        ) {
-                            Text(st.label, fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = if (active) Color.White else AdminTextMuted)
-                        }
-                    }
-                    Spacer(modifier = Modifier.weight(1f))
-                    TextButton(onClick = { roomEditMatch = m }, contentPadding = PaddingValues(horizontal = 8.dp)) {
-                        Text("Room ID", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = AdminSkyStrip)
-                    }
-                }
-            }
-        }
-    }
-
-    roomEditMatch?.let { m ->
-        var rid by remember { mutableStateOf(m.roomId) }
-        var rpass by remember { mutableStateOf(m.roomPassword) }
-        AlertDialog(
-            onDismissRequest = { roomEditMatch = null },
-            containerColor = AdminCardBg,
-            title = { Text("Room Credentials • #${m.matchNumber}", fontWeight = FontWeight.ExtraBold, color = AdminTextPrimary) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(rid, { rid = it }, label = { Text("Room ID") }, colors = adminDarkFieldColors(), singleLine = true)
-                    OutlinedTextField(rpass, { rpass = it }, label = { Text("Password") }, colors = adminDarkFieldColors(), singleLine = true)
-                }
-            },
-            confirmButton = {
-                Button(onClick = { vm.updateRoomCreds(m.id, rid, rpass); roomEditMatch = null }, colors = ButtonDefaults.buttonColors(containerColor = AdminBlue)) { Text("Save", color = Color.White) }
-            },
-            dismissButton = { TextButton(onClick = { roomEditMatch = null }) { Text("Cancel", color = AdminTextMuted) } }
-        )
-    }
+    )
 }
 
 @Composable

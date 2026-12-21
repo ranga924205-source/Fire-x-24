@@ -118,7 +118,7 @@ fun AdminScreen(
             }
         } else {
             AdminSubScreenTopBar(
-                title = activeSection,
+                title = if (activeSection == "Matches") "Manage Matches" else activeSection,
                 onBack = { activeSection = "Dashboard" }
             )
         }
@@ -137,26 +137,22 @@ fun AdminScreen(
                     onNavigateSection = { activeSection = it }
                 )
 
-                // === Main Management (15 Tiles) ===
+                // === Main Management (10 Tiles) ===
                 "Note Reviews" -> AdminNoteReviewsView(state, vm)
                 "Refunds" -> AdminRefundsView(state, vm)
                 "Users" -> AdminUsersView(state, vm, onlyAdmins = false)
                 "Matches" -> AdminMatchesView(state, vm)
                 "Match History" -> AdminMatchHistoryView(state, vm)
                 "Withdrawals" -> AdminOrdersView(state, vm, isWithdrawals = true)
-                "Bank / UPI / Redeem" -> AdminPaymentMethodsView(state, vm, title = "Bank / UPI / Redeem", filterCategory = null)
-                "FamPay P2P" -> AdminFamPayP2PView(state, vm)
-                "FamPay Requests" -> AdminPaymentRequestsView(state, vm, channel = "FamPay")
-                "FreeCharge Requests" -> AdminPaymentRequestsView(state, vm, channel = "FreeCharge")
-                "Redeem Codes" -> AdminRedeemCodesView(state, vm)
                 "Transactions" -> AdminAllTransactionsView(state, vm)
                 "Categories" -> AdminGamesView(state, vm)
                 "Leaderboard" -> AdminLeaderboardManageView(state, vm)
                 "Results" -> AdminResultUpdateView(state, vm)
 
-                // === Settings & Offers (20 Tiles) ===
+                // === Settings & Offers (19 Tiles) ===
                 "Withdraw Methods" -> AdminPaymentMethodsView(state, vm, title = "Withdraw Methods", filterCategory = "Withdraw")
                 "Sliders" -> AdminHomeBannersView(state, vm)
+                "Home Modes" -> AdminHomeModesView(state, vm)
                 "Earn Tasks" -> AdminEarnTasksView(state, vm)
                 "Deposit Settings" -> AdminDepositSettingsView(state, vm)
                 "Referral Config" -> AdminReferralConfigView(state, vm)
@@ -165,7 +161,6 @@ fun AdminScreen(
                 "Send Notification" -> AdminNotificationsView(state, vm)
                 "Change Password" -> AdminChangePasswordView(vm)
                 "Manage Staff" -> AdminStaffView(state, vm)
-                "Battle Max AI Chats" -> AdminSupportView(state, vm, headingOverride = "Battle Max AI Chats")
                 "Play 1v1 Disputes" -> AdminDisputesView(state, vm)
                 "AI Admin Assistant" -> AdminOperationsDigestView(state, onNavigate = { activeSection = it })
                 "Staff Activity" -> AdminStaffActivityView(state)

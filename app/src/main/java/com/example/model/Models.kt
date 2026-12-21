@@ -22,7 +22,8 @@ enum class Page {
 enum class MatchStatus(val label: String) {
     ONGOING("Ongoing"),
     UPCOMING("Upcoming"),
-    COMPLETED("Resulted")
+    COMPLETED("Resulted"),
+    CANCELLED("Cancelled")
 }
 
 enum class PrizeType {
@@ -104,6 +105,8 @@ data class Tournament(
     val fakeJoinedCount: Int = 0,
     val matchTypeLabel: String = "",
     val bannerImageUrl: String = "",
+    val resultImageUrl: String = "",
+    val resultNote: String = "",
     val customRules: List<String> = emptyList(),
     val players: List<PlayerSlot> = emptyList(),
     val results: List<MatchResultRow> = emptyList()

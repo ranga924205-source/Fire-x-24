@@ -33,8 +33,6 @@ fun AdminDashboardView(
     }
     val pendingNotes = state.noteReviews.count { it.status == "Pending" }
     val pendingRefunds = state.refunds.count { it.status == "Pending" }
-    val pendingFamPay = state.paymentRequests.count { it.channel == "FamPay" && it.status == "Pending" }
-    val pendingFreeCharge = state.paymentRequests.count { it.channel == "FreeCharge" && it.status == "Pending" }
     val openDisputes = state.disputes.count { it.status == "Open" }
     val openTickets = state.supportTickets.count { !it.isResolved }
     val pendingStaffWithdraw = state.staffWithdrawals.count { it.status == "Pending" }
@@ -46,11 +44,6 @@ fun AdminDashboardView(
         DashboardTileSpec("Matches", "Matches", Icons.Rounded.EmojiEvents, Color(0xFFEF4444)),
         DashboardTileSpec("Match History", "Match History", Icons.Rounded.PlaylistAddCheck, Color(0xFF6366F1)),
         DashboardTileSpec("Withdrawals", "Withdrawals", Icons.Rounded.AccountBalanceWallet, Color(0xFF22C55E), pendingWithdraw),
-        DashboardTileSpec("Bank / UPI / Redeem", "Bank / UPI /\nRedeem", Icons.Rounded.Payments, Color(0xFF10B981)),
-        DashboardTileSpec("FamPay P2P", "FamPay P2P", Icons.Rounded.AutoAwesome, Color(0xFF14B8A6)),
-        DashboardTileSpec("FamPay Requests", "FamPay\nRequests", Icons.Rounded.MailOutline, Color(0xFF22C55E), pendingFamPay),
-        DashboardTileSpec("FreeCharge Requests", "FreeCharge\nRequests", Icons.Rounded.MailOutline, Color(0xFF0EA5E9), pendingFreeCharge),
-        DashboardTileSpec("Redeem Codes", "Redeem Codes", Icons.Rounded.CardGiftcard, Color(0xFFF59E0B)),
         DashboardTileSpec("Transactions", "Transactions", Icons.Rounded.Sync, Color(0xFFD946EF)),
         DashboardTileSpec("Categories", "Categories", Icons.Rounded.LocalOffer, Color(0xFF06B6D4)),
         DashboardTileSpec("Leaderboard", "Leaderboard", Icons.Rounded.BarChart, Color(0xFFF59E0B)),
@@ -60,6 +53,7 @@ fun AdminDashboardView(
     val settingsOfferTiles = listOf(
         DashboardTileSpec("Withdraw Methods", "Withdraw\nMethods", Icons.Rounded.Payments, Color(0xFF10B981)),
         DashboardTileSpec("Sliders", "Sliders", Icons.Rounded.Image, Color(0xFF3B82F6)),
+        DashboardTileSpec("Home Modes", "Home Modes", Icons.Rounded.ViewCarousel, Color(0xFFDC2626)),
         DashboardTileSpec("Earn Tasks", "Earn Tasks", Icons.Rounded.CardGiftcard, Color(0xFFEC4899)),
         DashboardTileSpec("Deposit Settings", "Deposit\nSettings", Icons.Rounded.Settings, Color(0xFF94A3B8)),
         DashboardTileSpec("Referral Config", "Referral\nConfig", Icons.Rounded.CardGiftcard, Color(0xFF22C55E)),
@@ -68,7 +62,6 @@ fun AdminDashboardView(
         DashboardTileSpec("Send Notification", "Send\nNotification", Icons.Rounded.NotificationsNone, Color(0xFFEF4444)),
         DashboardTileSpec("Change Password", "Change\nPassword", Icons.Rounded.Lock, Color(0xFF6B7280)),
         DashboardTileSpec("Manage Staff", "Manage Staff", Icons.Rounded.ManageAccounts, Color(0xFF14B8A6)),
-        DashboardTileSpec("Battle Max AI Chats", "Battle Max AI\nChats", Icons.Rounded.HeadsetMic, Color(0xFFA855F7), openTickets),
         DashboardTileSpec("Play 1v1 Disputes", "Play 1v1\nDisputes", Icons.Rounded.Gavel, Color(0xFFEF4444), openDisputes),
         DashboardTileSpec("AI Admin Assistant", "AI Admin\nAssistant", Icons.Rounded.AutoAwesome, Color(0xFFA855F7)),
         DashboardTileSpec("Staff Activity", "Staff Activity", Icons.Rounded.ManageAccounts, Color(0xFF818CF8)),

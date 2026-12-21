@@ -256,7 +256,9 @@ fun AdminOperationsDigestView(state: KhelGalliDataState, onNavigate: (String) ->
     val pendingNotes = state.noteReviews.count { it.status == "Pending" }
     val pendingRefunds = state.refunds.count { it.status == "Pending" }
     val openDisputes = state.disputes.count { it.status == "Open" }
-    val missingRoom = state.tournaments.count { it.roomId.isBlank() && it.status != com.example.model.MatchStatus.COMPLETED }
+    val missingRoom = state.tournaments.count {
+        it.roomId.isBlank() && (it.status == com.example.model.MatchStatus.UPCOMING || it.status == com.example.model.MatchStatus.ONGOING)
+    }
 
     val tasks = listOf(
         Triple("Pending Withdrawals", "$pendingW payout requests awaiting review", "Withdrawals"),

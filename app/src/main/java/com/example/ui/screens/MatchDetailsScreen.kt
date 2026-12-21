@@ -175,6 +175,7 @@ fun MatchDetailsScreen(
                                 MatchStatus.UPCOMING -> Triple(Color(0xFFFDE8E8), Color(0xFF0F172A), "UPCOMING")
                                 MatchStatus.ONGOING -> Triple(Color(0xFFDCFCE7), Color(0xFF15803D), "LIVE")
                                 MatchStatus.COMPLETED -> Triple(Color(0xFFE2E8F0), Color(0xFF334155), "RESULTED")
+                                MatchStatus.CANCELLED -> Triple(Color(0xFFFEE2E2), Color(0xFFB91C1C), "CANCELLED")
                             }
                             Box(
                                 modifier = Modifier

@@ -39,6 +39,7 @@ data class KhelGalliDataState(
     val disputes: List<DisputeItem> = AdminSeedData.disputes,
     val playerBadges: List<PlayerBadgeItem> = AdminSeedData.playerBadges,
     val adminExtra: AdminSettingsExtra = AdminSettingsExtra(),
+    val homeFeaturedModes: List<HomeFeaturedMode> = AdminSeedData.homeFeaturedModes,
     val appConfig: AppConfig = AppConfig(),
     val lastUpdatedLabel: String = SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault()).format(Date())
 ) {
@@ -926,6 +927,335 @@ class KhelGalliRepository {
         }
         sendNotification("Room Alert: #${match.matchNumber}", msg, NotificationType.ROOM_CREDS)
         logStaff("Broadcast room alert for Match #${match.matchNumber}")
+    }
+
+    // ---- Manage Matches Table Bulk & Row Actions ----
+
+    private fun shiftTimeLabelByOneDay(label: String): String {
+        val patterns = listOf(
+            "dd MMM yyyy, h:mm a",
+            "MM/dd/yyyy, h:mm a",
+            "dd/MM/yyyy 'at' hh:mm a",
+            "dd/MM/yyyy, hh:mm a"
+        )
+        for (p in patterns) {
+            try {
+                val fmt = SimpleDateFormat(p, Locale.US).apply { isLenient = true }
+                val parsed = fmt.parse(label.trim())
+                if (parsed != null) {
+                    val cal = java.util.Calendar.getInstance().apply {
+                        time = parsed
+                        add(java.util.Calendar.DAY_OF_MONTH, 1)
+                    }
+                    return fmt.format(cal.time)
+                }
+            } catch (_: Exception) {}
+        }
+        val cal = java.util.Calendar.getInstance().apply { add(java.util.Calendar.DAY_OF_MONTH, 1) }
+        return SimpleDateFormat("dd MMM yyyy, h:mm a", Locale.US).format(cal.time)
+    }
+
+    fun cancelMatchWithRefund(matchId: String): Int {
+        var refundedPlayers = 0
+        _state.update { s ->
+            val target = s.tournaments.find { it.id == matchId } ?: return@update s
+            if (target.status == MatchStatus.CANCELLED) return@update s
+            var updatedUsers = s.allUsers
+            var updatedTxs = s.transactions
+            if (target.entryFee > 0 && target.players.isNotEmpty()) {
+                val refundMap = target.players.groupingBy { it.userId }.eachCount()
+                refundedPlayers = target.players.size
+                updatedUsers = s.allUsers.map { u ->
+                    val count = refundMap[u.id] ?: 0
+                    if (count > 0) {
+                        u.copy(wallet = u.wallet.copy(deposit = u.wallet.deposit + (count * target.entryFee)))
+                    } else u
+                }
+                val refundTxs = target.players.map { p ->
+                    WalletTransaction(
+                        id = "tx_${UUID.randomUUID().toString().take(8)}",
+                        userId = p.userId,
+                        type = TransactionType.REFUND,
+                        amount = target.entryFee.toDouble(),
+                        status = TransactionStatus.COMPLETED,
+                        title = "Cancelled: #${target.matchNumber}",
+                        subtitle = "Auto-refund for ${target.title}",
+                        timestampLabel = nowLabel()
+                    )
+                }
+                updatedTxs = refundTxs + updatedTxs
+            }
+            val updatedCurrent = updatedUsers.find { it.id == s.currentUser.id } ?: s.currentUser
+            s.copy(
+                tournaments = s.tournaments.map {
+                    if (it.id == matchId) it.copy(status = MatchStatus.CANCELLED) else it
+                },
+                allUsers = updatedUsers,
+                currentUser = updatedCurrent,
+                transactions = updatedTxs
+            )
+        }
+        logStaff("Cancelled match with auto-refund ($refundedPlayers players)")
+        return refundedPlayers
+    }
+
+    fun cancelAllActiveMatchesWithRefund(): Int {
+        val activeIds = _state.value.tournaments
+            .filter { it.status == MatchStatus.UPCOMING || it.status == MatchStatus.ONGOING }
+            .map { it.id }
+        activeIds.forEach { cancelMatchWithRefund(it) }
+        return activeIds.size
+    }
+
+    fun deleteMatchesByStatus(status: MatchStatus): Int {
+        var removed = 0
+        _state.update { s ->
+            val next = s.tournaments.filterNot { it.status == status }
+            removed = s.tournaments.size - next.size
+            s.copy(tournaments = next)
+        }
+        if (removed > 0) {
+            logStaff("Deleted $removed ${status.label} matches")
+        }
+        return removed
+    }
+
+    fun duplicateMatch(matchId: String) {
+        _state.update { s ->
+            val source = s.tournaments.find { it.id == matchId } ?: return@update s
+            val nextNumber = (s.tournaments.maxOfOrNull { it.matchNumber } ?: 400) + 1
+            val copyMatch = source.copy(
+                id = "match_${nextNumber}_${UUID.randomUUID().toString().take(4)}",
+                matchNumber = nextNumber,
+                title = source.title,
+                status = MatchStatus.UPCOMING,
+                players = emptyList(),
+                results = emptyList(),
+                roomId = "",
+                roomPassword = "",
+                timeLabel = shiftTimeLabelByOneDay(source.timeLabel)
+            )
+            s.copy(tournaments = listOf(copyMatch) + s.tournaments)
+        }
+        logStaff("Duplicated match")
+    }
+
+    fun shiftMatchByOneDay(matchId: String) {
+        _state.update { s ->
+            s.copy(
+                tournaments = s.tournaments.map { m ->
+                    if (m.id == matchId) m.copy(timeLabel = shiftTimeLabelByOneDay(m.timeLabel)) else m
+                }
+            )
+        }
+        logStaff("Rescheduled match +1 day")
+    }
+
+    fun updateMatchDetails(
+        matchId: String,
+        title: String,
+        entryFee: Int,
+        prizePool: Int,
+        perKill: Int,
+        maxPlayers: Int,
+        map: String,
+        timeLabel: String,
+        roomId: String,
+        roomPassword: String,
+        status: MatchStatus
+    ) {
+        _state.update { s ->
+            s.copy(
+                tournaments = s.tournaments.map { m ->
+                    if (m.id == matchId) {
+                        val safeSlots = maxPlayers.coerceAtLeast(2)
+                        m.copy(
+                            title = title.trim().ifEmpty { m.title },
+                            entryFee = entryFee.coerceAtLeast(0),
+                            prizePool = prizePool.coerceAtLeast(0),
+                            perKillAmount = perKill.coerceAtLeast(0),
+                            prizeLabel = if (prizePool > 0) "₹$prizePool Pool" else if (perKill > 0) "₹$perKill/Kill" else m.prizeLabel,
+                            maxPlayers = safeSlots,
+                            map = map.trim().ifEmpty { m.map },
+                            timeLabel = timeLabel.trim().ifEmpty { m.timeLabel },
+                            roomId = roomId.trim(),
+                            roomPassword = roomPassword.trim(),
+                            status = status
+                        )
+                    } else m
+                }
+            )
+        }
+        logStaff("Updated match details")
+    }
+
+    fun quickGenerateMatches(
+        mode: GameMode,
+        count: Int,
+        entryFee: Int,
+        prizePool: Int,
+        perKill: Int,
+        maxPlayers: Int,
+        map: String
+    ) {
+        val safeCount = count.coerceIn(1, 20)
+        val safeSlots = maxPlayers.coerceAtLeast(2)
+        val baseCal = java.util.Calendar.getInstance()
+        val fmt = SimpleDateFormat("dd MMM yyyy, h:mm a", Locale.US)
+        _state.update { s ->
+            var nextNumber = (s.tournaments.maxOfOrNull { it.matchNumber } ?: 400) + 1
+            val created = (1..safeCount).map { idx ->
+                val cal = (baseCal.clone() as java.util.Calendar).apply { add(java.util.Calendar.HOUR_OF_DAY, idx) }
+                val num = nextNumber++
+                Tournament(
+                    id = "match_${num}_${UUID.randomUUID().toString().take(4)}",
+                    matchNumber = num,
+                    title = "${mode.title} #$num",
+                    entryFee = entryFee.coerceAtLeast(0),
+                    prizeLabel = if (prizePool > 0) "₹$prizePool Pool" else "₹$perKill/Kill",
+                    maxPlayers = safeSlots,
+                    modeId = mode.id,
+                    mode = mode.title,
+                    section = mode.category,
+                    map = map.trim().ifBlank { "Bermuda" },
+                    timeLabel = fmt.format(cal.time),
+                    status = MatchStatus.UPCOMING,
+                    prizeType = if (prizePool > 0) PrizeType.SURVIVAL else PrizeType.PER_KILL,
+                    perKillAmount = perKill.coerceAtLeast(0),
+                    prizePool = prizePool.coerceAtLeast(0),
+                    artworkKey = mode.artworkKey,
+                    matchTypeLabel = when {
+                        mode.title.contains("SQUAD", true) -> "Squad"
+                        mode.title.contains("DUO", true) -> "Duo"
+                        else -> "Solo"
+                    }
+                )
+            }
+            s.copy(tournaments = created + s.tournaments)
+        }
+        logStaff("Quick-generated $safeCount ${mode.title} matches")
+    }
+
+    fun updateFullMatch(
+        matchId: String,
+        title: String,
+        mode: GameMode,
+        timeLabel: String,
+        matchType: String,
+        map: String,
+        totalSlots: Int,
+        fakeJoinedCount: Int,
+        bannerImageUrl: String,
+        entryFee: Int,
+        totalPrizePool: Int,
+        perKillPrize: Int,
+        prizeDistribution: Map<Int, Int>,
+        rulesText: String
+    ) {
+        val safeSlots = totalSlots.coerceAtLeast(2)
+        val parsedRules = rulesText
+            .lines()
+            .map { it.trim().removePrefix("-").removePrefix("•").trim() }
+            .filter { it.isNotEmpty() }
+        val prizeLabelText = when {
+            totalPrizePool > 0 -> "₹$totalPrizePool Pool"
+            perKillPrize > 0 -> "₹$perKillPrize/Kill"
+            else -> "₹0 Pool"
+        }
+        _state.update { s ->
+            s.copy(
+                tournaments = s.tournaments.map { m ->
+                    if (m.id == matchId) {
+                        m.copy(
+                            title = title.trim().ifEmpty { m.title },
+                            entryFee = entryFee.coerceAtLeast(0),
+                            prizeLabel = prizeLabelText,
+                            maxPlayers = safeSlots,
+                            modeId = mode.id,
+                            mode = mode.title,
+                            section = mode.category,
+                            map = map.trim().ifBlank { m.map },
+                            timeLabel = timeLabel.trim().ifBlank { m.timeLabel },
+                            prizeType = if (perKillPrize > 0 && totalPrizePool == 0) PrizeType.PER_KILL else PrizeType.SURVIVAL,
+                            perKillAmount = perKillPrize.coerceAtLeast(0),
+                            prizePool = totalPrizePool.coerceAtLeast(0),
+                            prizeDistribution = prizeDistribution,
+                            description = rulesText.trim(),
+                            artworkKey = mode.artworkKey,
+                            fakeJoinedCount = fakeJoinedCount.coerceIn(0, safeSlots),
+                            matchTypeLabel = matchType.ifBlank { m.matchTypeLabel.ifBlank { "Solo" } },
+                            bannerImageUrl = bannerImageUrl.trim(),
+                            customRules = parsedRules
+                        )
+                    } else m
+                }
+            )
+        }
+        logStaff("Edited match details")
+    }
+
+    fun saveMatchRoomOnly(matchId: String, roomId: String, roomPassword: String) {
+        val cleanId = roomId.trim()
+        val cleanPass = roomPassword.trim()
+        var target: Tournament? = null
+        _state.update { s ->
+            s.copy(
+                tournaments = s.tournaments.map { m ->
+                    if (m.id == matchId) {
+                        val updated = m.copy(roomId = cleanId, roomPassword = cleanPass)
+                        target = updated
+                        updated
+                    } else m
+                }
+            )
+        }
+        target?.let { m ->
+            if (cleanId.isNotBlank() || cleanPass.isNotBlank()) {
+                sendNotification(
+                    title = "Room ID & Password • #${m.matchNumber}",
+                    message = "Room ID: ${cleanId.ifBlank { "-" }} | Pass: ${cleanPass.ifBlank { "-" }} — ${m.title}",
+                    type = NotificationType.ROOM_CREDS
+                )
+            }
+            logStaff("Updated Room ID/Pass for #${m.matchNumber}")
+        }
+    }
+
+    fun saveMatchResultInfo(
+        matchId: String,
+        status: MatchStatus,
+        resultImageUrl: String,
+        note: String
+    ) {
+        var matchNumber = 0
+        _state.update { s ->
+            s.copy(
+                tournaments = s.tournaments.map { m ->
+                    if (m.id == matchId) {
+                        matchNumber = m.matchNumber
+                        m.copy(
+                            status = status,
+                            resultImageUrl = resultImageUrl.trim(),
+                            resultNote = note.trim()
+                        )
+                    } else m
+                }
+            )
+        }
+        if (matchNumber > 0) {
+            logStaff("Updated result & status (${status.label}) for #$matchNumber")
+        }
+    }
+
+    fun updateHomeFeaturedMode(updated: HomeFeaturedMode) {
+        _state.update { s ->
+            s.copy(
+                homeFeaturedModes = s.homeFeaturedModes.map { mode ->
+                    if (mode.id == updated.id) updated else mode
+                }
+            )
+        }
+        logStaff("Updated Home Mode card: ${updated.titleTop} ${updated.titleBottom}")
     }
 }
 

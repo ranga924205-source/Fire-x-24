@@ -113,3 +113,14 @@ data class AdminSettingsExtra(
     val pushResultAlertsEnabled: Boolean = true,
     val pushOfferAlertsEnabled: Boolean = true
 )
+
+data class HomeFeaturedMode(
+    val id: String,
+    val titleTop: String,
+    val titleBottom: String,
+    val badgeText: String = "FairPlay : ON",
+    val category: String, // "All", "Clash Squad", "Battle Royale", "Lone Wolf"
+    val artworkKey: String, // "lw", "br", "cs"
+    val customImageUrl: String = "",
+    val isEnabled: Boolean = true
+)
