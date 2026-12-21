@@ -498,13 +498,89 @@ class KhelGalliRepository {
         }
     }
 
-    fun addGameMode(title: String, category: String, artworkKey: String) {
+    fun addGameMode(
+        title: String,
+        category: String,
+        artworkKey: String,
+        customImageUrl: String = "",
+        homeModeId: String = "home_mode_1"
+    ) {
         if (title.isBlank()) return
+        val cleanCat = category.trim().ifBlank { "General" }
         _state.update { s ->
-            val id = title.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9]+"), "_") + "_${s.gameModes.size + 1}"
-            val item = GameMode(id, "freefire", title.trim().uppercase(), category, category, artworkKey, s.gameModes.size + 1, true)
-            s.copy(gameModes = s.gameModes + item)
+            val maxOrder = s.gameModes.maxOfOrNull { it.order } ?: 0
+            val id = title.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9]+"), "_").trim('_').ifEmpty { "mode" } + "_${System.currentTimeMillis().toString().takeLast(4)}"
+            val item = GameMode(
+                id = id,
+                gameId = "freefire",
+                title = title.trim().uppercase(),
+                subtitle = cleanCat,
+                category = cleanCat,
+                artworkKey = artworkKey,
+                order = maxOrder + 1,
+                isEnabled = true,
+                customImageUrl = customImageUrl.trim(),
+                homeModeId = homeModeId.ifBlank { "home_mode_1" }
+            )
+            s.copy(gameModes = (s.gameModes + item).sortedBy { it.order })
         }
+        logStaff("Added game category: ${title.trim().uppercase()}")
+    }
+
+    fun updateGameMode(
+        modeId: String,
+        title: String,
+        category: String,
+        artworkKey: String,
+        customImageUrl: String,
+        isEnabled: Boolean,
+        homeModeId: String = "home_mode_1"
+    ) {
+        if (title.isBlank()) return
+        val cleanCat = category.trim().ifBlank { "General" }
+        _state.update { s ->
+            s.copy(
+                gameModes = s.gameModes.map { m ->
+                    if (m.id == modeId) {
+                        m.copy(
+                            title = title.trim().uppercase(),
+                            subtitle = cleanCat,
+                            category = cleanCat,
+                            artworkKey = artworkKey,
+                            customImageUrl = customImageUrl.trim(),
+                            isEnabled = isEnabled,
+                            homeModeId = homeModeId.ifBlank { m.homeModeId }
+                        )
+                    } else m
+                }
+            )
+        }
+        logStaff("Updated game category: ${title.trim().uppercase()}")
+    }
+
+    fun moveGameMode(modeId: String, moveUp: Boolean) {
+        _state.update { s ->
+            val sorted = s.gameModes.sortedBy { it.order }.toMutableList()
+            val idx = sorted.indexOfFirst { it.id == modeId }
+            if (idx == -1) return@update s
+            val swapIdx = if (moveUp) idx - 1 else idx + 1
+            if (swapIdx !in sorted.indices) return@update s
+            val tmp = sorted[idx]
+            sorted[idx] = sorted[swapIdx]
+            sorted[swapIdx] = tmp
+            val reindexed = sorted.mapIndexed { i, gm -> gm.copy(order = i + 1) }
+            s.copy(gameModes = reindexed)
+        }
+    }
+
+    fun deleteGameMode(modeId: String) {
+        _state.update { s ->
+            val remaining = s.gameModes.filterNot { it.id == modeId }
+                .sortedBy { it.order }
+                .mapIndexed { i, gm -> gm.copy(order = i + 1) }
+            s.copy(gameModes = remaining)
+        }
+        logStaff("Deleted game category")
     }
 
     fun toggleGameHub(hubId: String) {
@@ -601,8 +677,29 @@ class KhelGalliRepository {
         if (highlight.isBlank()) return
         _state.update { s ->
             val b = BannerItem("bn_${UUID.randomUUID().toString().take(6)}", title.trim().ifEmpty { "WELCOME TO" }, highlight.trim().uppercase(), subtitle.trim(), false, badge.trim().ifEmpty { "LIVE" }, true)
-            s.copy(banners = listOf(b) + s.banners)
+            s.copy(banners = (listOf(b) + s.banners).sortedBy { it.order })
         }
+    }
+
+    fun addSliderBanner(title: String, imageUrl: String, linkUrl: String, order: Int) {
+        if (title.isBlank() && imageUrl.isBlank()) return
+        val cleanTitle = title.trim().ifEmpty { "PROMO BANNER" }
+        val b = BannerItem(
+            id = "bn_${UUID.randomUUID().toString().take(6)}",
+            title = cleanTitle,
+            highlight = cleanTitle.uppercase(),
+            subtitle = if (linkUrl.isNotBlank()) linkUrl.trim() else "",
+            isPromoWhatsapp = linkUrl.contains("whatsapp", true) || title.contains("whatsapp", true),
+            badgeText = "PROMO",
+            isActive = true,
+            imageUrl = imageUrl.trim(),
+            linkUrl = linkUrl.trim(),
+            order = order.coerceAtLeast(0)
+        )
+        _state.update { s ->
+            s.copy(banners = (s.banners + b).sortedBy { it.order })
+        }
+        logStaff("Added slider banner: $cleanTitle")
     }
 
     fun toggleHomeBanner(id: String) {

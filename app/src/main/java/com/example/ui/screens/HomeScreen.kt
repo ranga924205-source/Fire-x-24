@@ -226,7 +226,7 @@ fun HomeScreen(
                             customImageUrl = mode.customImageUrl,
                             accentTint = if (idx % 2 == 0) KgRedPrimary else Color(0xFFB45309),
                             tag = "featured_mode_card_${mode.id}",
-                            onClick = { onOpenEsportsCategory(mode.category) },
+                            onClick = { onOpenEsportsCategory(mode.id) },
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -577,12 +577,21 @@ fun GameModeCard(
             .clickable(onClick = onClick)
             .testTag("game_mode_${mode.id}")
     ) {
-        Image(
-            painter = painterResource(artworkResFor(mode.artworkKey)),
-            contentDescription = mode.title,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize()
-        )
+        if (mode.customImageUrl.isNotBlank()) {
+            AsyncImage(
+                model = mode.customImageUrl,
+                contentDescription = mode.title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            Image(
+                painter = painterResource(artworkResFor(mode.artworkKey)),
+                contentDescription = mode.title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
         Box(
             modifier = Modifier
                 .fillMaxSize()

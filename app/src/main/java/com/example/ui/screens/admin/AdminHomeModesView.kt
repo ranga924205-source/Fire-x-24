@@ -72,8 +72,6 @@ private fun HomeModeEditorCard(
     var titleTop by remember(mode.id, mode.titleTop) { mutableStateOf(mode.titleTop) }
     var titleBottom by remember(mode.id, mode.titleBottom) { mutableStateOf(mode.titleBottom) }
     var badgeText by remember(mode.id, mode.badgeText) { mutableStateOf(mode.badgeText) }
-    var category by remember(mode.id, mode.category) { mutableStateOf(mode.category) }
-    var artworkKey by remember(mode.id, mode.artworkKey) { mutableStateOf(mode.artworkKey) }
     var customImageUrl by remember(mode.id, mode.customImageUrl) { mutableStateOf(mode.customImageUrl) }
     var isEnabled by remember(mode.id, mode.isEnabled) { mutableStateOf(mode.isEnabled) }
 
@@ -84,9 +82,6 @@ private fun HomeModeEditorCard(
             customImageUrl = uri.toString()
         }
     }
-
-    val categories = listOf("All", "Clash Squad", "Battle Royale", "Lone Wolf")
-    val artworks = listOf("lw" to "Lone Wolf", "br" to "Battle Royale", "cs" to "Clash Squad")
 
     AdminWhiteCard(topAccentColor = if (isEnabled) KgRedPrimary else AdminCardBorder) {
         Row(
@@ -118,8 +113,6 @@ private fun HomeModeEditorCard(
                             titleTop = titleTop.trim().ifEmpty { mode.titleTop },
                             titleBottom = titleBottom.trim().ifEmpty { mode.titleBottom },
                             badgeText = badgeText.trim(),
-                            category = category,
-                            artworkKey = artworkKey,
                             customImageUrl = customImageUrl.trim(),
                             isEnabled = checked
                         )
@@ -152,7 +145,7 @@ private fun HomeModeEditorCard(
                 )
             } else {
                 Image(
-                    painter = painterResource(artworkResFor(artworkKey)),
+                    painter = painterResource(artworkResFor(mode.artworkKey)),
                     contentDescription = "$titleTop $titleBottom preview",
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
@@ -249,57 +242,6 @@ private fun HomeModeEditorCard(
         )
 
         Spacer(modifier = Modifier.height(10.dp))
-        Text("Target Category", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = AdminTextMuted)
-        Spacer(modifier = Modifier.height(5.dp))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            categories.forEach { cat ->
-                val active = category == cat
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(if (active) KgRedPrimary else Color(0xFFF1F5F9))
-                        .border(1.dp, if (active) KgRedPrimary else AdminCardBorder, RoundedCornerShape(8.dp))
-                        .clickable { category = cat }
-                        .padding(horizontal = 10.dp, vertical = 6.dp)
-                ) {
-                    Text(
-                        text = cat,
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = if (active) Color.White else AdminTextPrimary
-                    )
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(10.dp))
-        Text("Artwork Preset", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = AdminTextMuted)
-        Spacer(modifier = Modifier.height(5.dp))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            artworks.forEach { (key, label) ->
-                val active = artworkKey == key && customImageUrl.isBlank()
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(if (active) AdminBlue else Color(0xFFF1F5F9))
-                        .border(1.dp, if (active) AdminBlue else AdminCardBorder, RoundedCornerShape(8.dp))
-                        .clickable {
-                            artworkKey = key
-                            customImageUrl = ""
-                        }
-                        .padding(horizontal = 10.dp, vertical = 6.dp)
-                ) {
-                    Text(
-                        text = label,
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = if (active) Color.White else AdminTextPrimary
-                    )
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(10.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -337,8 +279,6 @@ private fun HomeModeEditorCard(
                         titleTop = titleTop.trim().ifEmpty { mode.titleTop },
                         titleBottom = titleBottom.trim().ifEmpty { mode.titleBottom },
                         badgeText = badgeText.trim(),
-                        category = category,
-                        artworkKey = artworkKey,
                         customImageUrl = customImageUrl.trim(),
                         isEnabled = isEnabled
                     )

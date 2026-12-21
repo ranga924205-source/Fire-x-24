@@ -117,9 +117,16 @@ fun AdminScreen(
                 }
             }
         } else {
+            val barTitle = when (activeSection) {
+                "Matches" -> "Manage Matches"
+                "Categories" -> "Manage Game Categories"
+                "Sliders" -> "Manage Sliders & Promotions"
+                else -> activeSection
+            }
             AdminSubScreenTopBar(
-                title = if (activeSection == "Matches") "Manage Matches" else activeSection,
-                onBack = { activeSection = "Dashboard" }
+                title = barTitle,
+                onBack = { activeSection = "Dashboard" },
+                actionLabel = "Dashboard"
             )
         }
 

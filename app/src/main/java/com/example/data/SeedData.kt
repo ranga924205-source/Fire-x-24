@@ -22,14 +22,14 @@ object SeedData {
     )
 
     val gameModes = listOf(
-        GameMode("br_solo", "freefire", "BR SOLO", "Battle Royale", "Battle Royale", "br", 1),
-        GameMode("br_duo", "freefire", "BR DUO", "Battle Royale", "Battle Royale", "br", 2),
-        GameMode("br_squad", "freefire", "BR SQUAD", "Battle Royale", "Battle Royale", "br", 3),
-        GameMode("cs_solo", "freefire", "CS SOLO", "Clash Squad", "Clash Squad", "cs", 4),
-        GameMode("cs_duo", "freefire", "CS DUO", "Clash Squad", "Clash Squad", "cs", 5),
-        GameMode("cs_squad", "freefire", "CS SQUAD", "Clash Squad", "Clash Squad", "cs", 6),
-        GameMode("lone_wolf_solo", "freefire", "LONE WOLF 1V1", "Lone Wolf", "Lone Wolf", "lw", 7),
-        GameMode("lone_wolf_duo", "freefire", "LONE WOLF 2V2", "Lone Wolf", "Lone Wolf", "lw", 8)
+        GameMode("br_solo", "freefire", "BR SOLO", "Battle Royale", "Battle Royale", "br", 1, homeModeId = "home_mode_1"),
+        GameMode("br_duo", "freefire", "BR DUO", "Battle Royale", "Battle Royale", "br", 2, homeModeId = "home_mode_1"),
+        GameMode("br_squad", "freefire", "BR SQUAD", "Battle Royale", "Battle Royale", "br", 3, homeModeId = "home_mode_1"),
+        GameMode("cs_solo", "freefire", "CS SOLO", "Clash Squad", "Clash Squad", "cs", 4, homeModeId = "home_mode_2"),
+        GameMode("cs_duo", "freefire", "CS DUO", "Clash Squad", "Clash Squad", "cs", 5, homeModeId = "home_mode_2"),
+        GameMode("cs_squad", "freefire", "CS SQUAD", "Clash Squad", "Clash Squad", "cs", 6, homeModeId = "home_mode_2"),
+        GameMode("lone_wolf_solo", "freefire", "LONE WOLF 1V1", "Lone Wolf", "Lone Wolf", "lw", 7, homeModeId = "home_mode_1"),
+        GameMode("lone_wolf_duo", "freefire", "LONE WOLF 2V2", "Lone Wolf", "Lone Wolf", "lw", 8, homeModeId = "home_mode_1")
     )
 
     val banners = listOf(

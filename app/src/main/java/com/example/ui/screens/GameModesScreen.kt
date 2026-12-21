@@ -35,9 +35,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.R
+import coil.compose.AsyncImage
 import com.example.data.KhelGalliDataState
 import com.example.model.MatchStatus
+import com.example.ui.components.artworkResFor
 import com.example.ui.theme.*
 
 private data class EsportsModeCardItem(
@@ -46,7 +47,7 @@ private data class EsportsModeCardItem(
     val barTitle: String,
     val artOverlayText: String,
     val artworkRes: Int,
-    val isClashSquadGroup: Boolean,
+    val customImageUrl: String,
     val matchCount: Int
 )
 
@@ -59,75 +60,36 @@ fun GameModesScreen(
 ) {
     BackHandler(onBack = onBack)
 
-    val isClashOnly = initialCategory.equals("Clash Squad", ignoreCase = true)
-    val screenTitle = if (isClashOnly) "CLASH SQUAD" else "FREE FIRE"
+    val matchedHomeMode = remember(state.homeFeaturedModes, initialCategory) {
+        state.homeFeaturedModes.find { it.id == initialCategory }
+            ?: state.homeFeaturedModes.find { it.category.equals(initialCategory, ignoreCase = true) }
+    }
+    val screenTitle = matchedHomeMode?.let { "${it.titleTop} ${it.titleBottom}".trim() }
+        ?: if (initialCategory.equals("Clash Squad", ignoreCase = true)) "CLASH SQUAD" else "FREE FIRE"
 
-    val cards = remember(state.tournaments, isClashOnly) {
+    val cards = remember(state.tournaments, state.gameModes, matchedHomeMode, initialCategory) {
         val activeTournaments = state.tournaments.filter { it.status == MatchStatus.UPCOMING || it.status == MatchStatus.ONGOING }
-        val brCount = activeTournaments.count { it.section.equals("Battle Royale", ignoreCase = true) }
-        val cs1Count = activeTournaments.count { it.modeId == "cs_solo" }
-        val lw1Count = activeTournaments.count { it.modeId == "lone_wolf_solo" }
-        val cs4Count = activeTournaments.count { it.modeId == "cs_squad" }
-        val cs2Count = activeTournaments.count { it.modeId == "cs_duo" }
-        val lw2Count = activeTournaments.count { it.modeId == "lone_wolf_duo" }
-
-        val allItems = listOf(
-            EsportsModeCardItem(
-                id = "full_map",
-                filterKey = "category:Battle Royale",
-                barTitle = "FULL MAP",
-                artOverlayText = "FULL MAP",
-                artworkRes = R.drawable.img_mode_br_1797776551791,
-                isClashSquadGroup = false,
-                matchCount = brCount
-            ),
-            EsportsModeCardItem(
-                id = "cs_1v1",
-                filterKey = "cs_solo",
-                barTitle = "CLASH SQUAD",
-                artOverlayText = "CS 1V1",
-                artworkRes = R.drawable.img_mode_cs_1797776552719,
-                isClashSquadGroup = true,
-                matchCount = cs1Count
-            ),
-            EsportsModeCardItem(
-                id = "lw_1v1",
-                filterKey = "lone_wolf_solo",
-                barTitle = "LONE WOLF",
-                artOverlayText = "LW 1VS1",
-                artworkRes = R.drawable.img_mode_lw_1797776553213,
-                isClashSquadGroup = false,
-                matchCount = lw1Count
-            ),
-            EsportsModeCardItem(
-                id = "cs_4v4",
-                filterKey = "cs_squad",
-                barTitle = "CS 4 VS 4",
-                artOverlayText = "CS 4VS4",
-                artworkRes = R.drawable.img_hero_banner_1797776551117,
-                isClashSquadGroup = true,
-                matchCount = cs4Count
-            ),
-            EsportsModeCardItem(
-                id = "cs_2v2",
-                filterKey = "cs_duo",
-                barTitle = "CS 2 VS 2",
-                artOverlayText = "CS 2VS2",
-                artworkRes = R.drawable.img_mode_cs_1797776552719,
-                isClashSquadGroup = true,
-                matchCount = cs2Count
-            ),
-            EsportsModeCardItem(
-                id = "lw_2v2",
-                filterKey = "lone_wolf_duo",
-                barTitle = "LW 2 VS 2",
-                artOverlayText = "LW 2VS2",
-                artworkRes = R.drawable.img_mode_lw_1797776553213,
-                isClashSquadGroup = false,
-                matchCount = lw2Count
-            )
-        )
-        if (isClashOnly) allItems.filter { it.isClashSquadGroup } else allItems
+        state.gameModes
+            .filter { gm ->
+                gm.isEnabled && when {
+                    matchedHomeMode != null -> gm.homeModeId == matchedHomeMode.id
+                    initialCategory.equals("Clash Squad", ignoreCase = true) -> gm.category.equals("Clash Squad", ignoreCase = true)
+                    else -> true
+                }
+            }
+            .sortedBy { it.order }
+            .map { gm ->
+                val count = activeTournaments.count { it.modeId == gm.id || it.mode.equals(gm.title, ignoreCase = true) }
+                EsportsModeCardItem(
+                    id = gm.id,
+                    filterKey = gm.id,
+                    barTitle = gm.title,
+                    artOverlayText = gm.title,
+                    artworkRes = artworkResFor(gm.artworkKey),
+                    customImageUrl = gm.customImageUrl,
+                    matchCount = count
+                )
+            }
     }
 
     Column(
@@ -211,12 +173,21 @@ private fun ScreenshotStyleModeCard(
                     .aspectRatio(0.96f)
                     .background(KgRedDarkGlow)
             ) {
-                Image(
-                    painter = painterResource(item.artworkRes),
-                    contentDescription = item.barTitle,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
+                if (item.customImageUrl.isNotBlank()) {
+                    AsyncImage(
+                        model = item.customImageUrl,
+                        contentDescription = item.barTitle,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    Image(
+                        painter = painterResource(item.artworkRes),
+                        contentDescription = item.barTitle,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
                 // Dramatic crimson/black esports tint matching screenshot art style
                 Box(
                     modifier = Modifier

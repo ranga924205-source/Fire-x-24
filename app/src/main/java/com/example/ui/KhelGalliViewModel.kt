@@ -252,9 +252,20 @@ class KhelGalliViewModel : ViewModel() {
         repository.toggleGameMode(modeId)
         showToast("Game mode status updated")
     }
-    fun addGameMode(title: String, category: String, artworkKey: String) {
-        repository.addGameMode(title, category, artworkKey)
-        showToast("New game added")
+    fun addGameMode(title: String, category: String, artworkKey: String, customImageUrl: String = "", homeModeId: String = "home_mode_1") {
+        repository.addGameMode(title, category, artworkKey, customImageUrl, homeModeId)
+        showToast("Game category added")
+    }
+    fun updateGameMode(modeId: String, title: String, category: String, artworkKey: String, customImageUrl: String, isEnabled: Boolean, homeModeId: String = "home_mode_1") {
+        repository.updateGameMode(modeId, title, category, artworkKey, customImageUrl, isEnabled, homeModeId)
+        showToast("Game category updated")
+    }
+    fun moveGameMode(modeId: String, moveUp: Boolean) {
+        repository.moveGameMode(modeId, moveUp)
+    }
+    fun deleteGameMode(modeId: String) {
+        repository.deleteGameMode(modeId)
+        showToast("Game category deleted")
     }
     fun toggleGameHub(hubId: String) {
         repository.toggleGameHub(hubId)
@@ -291,6 +302,10 @@ class KhelGalliViewModel : ViewModel() {
     fun addHomeBanner(title: String, highlight: String, subtitle: String, badge: String) {
         repository.addHomeBanner(title, highlight, subtitle, badge)
         showToast("Home banner published")
+    }
+    fun addSliderBanner(title: String, imageUrl: String, linkUrl: String, order: Int) {
+        repository.addSliderBanner(title, imageUrl, linkUrl, order)
+        showToast("Banner added!")
     }
     fun toggleHomeBanner(id: String) {
         repository.toggleHomeBanner(id)

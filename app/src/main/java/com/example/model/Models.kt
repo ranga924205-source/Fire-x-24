@@ -62,7 +62,9 @@ data class GameMode(
     val category: String,
     val artworkKey: String, // "br", "cs", "lw"
     val order: Int,
-    val isEnabled: Boolean = true
+    val isEnabled: Boolean = true,
+    val customImageUrl: String = "",
+    val homeModeId: String = "home_mode_1"
 )
 
 data class PlayerSlot(
@@ -167,7 +169,10 @@ data class BannerItem(
     val subtitle: String,
     val isPromoWhatsapp: Boolean = false,
     val badgeText: String = "",
-    val isActive: Boolean = true
+    val isActive: Boolean = true,
+    val imageUrl: String = "",
+    val linkUrl: String = "",
+    val order: Int = 0
 )
 
 data class AppNotification(

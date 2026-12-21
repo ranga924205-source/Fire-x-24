@@ -27,55 +27,7 @@ import com.example.ui.KhelGalliViewModel
 
 @Composable
 fun AdminHomeBannersView(state: KhelGalliDataState, vm: KhelGalliViewModel) {
-    var title by remember { mutableStateOf("") }
-    var highlight by remember { mutableStateOf("") }
-    var subtitle by remember { mutableStateOf("") }
-    var badge by remember { mutableStateOf("LIVE") }
-
-    LazyColumn(
-        modifier = Modifier.fillMaxSize().background(AdminBackgroundBrush),
-        contentPadding = PaddingValues(14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        item { AdminSectionHeader("Sliders", "Live hero carousel slides on Home screen") }
-        item {
-            AdminWhiteCard {
-                OutlinedTextField(title, { title = it }, label = { Text("Top Title (e.g. PLAY & WIN)") }, colors = adminDarkFieldColors(), singleLine = true, modifier = Modifier.fillMaxWidth())
-                Spacer(modifier = Modifier.height(6.dp))
-                OutlinedTextField(highlight, { highlight = it }, label = { Text("Bold Highlight") }, colors = adminDarkFieldColors(), singleLine = true, modifier = Modifier.fillMaxWidth())
-                Spacer(modifier = Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(subtitle, { subtitle = it }, label = { Text("Subtitle") }, colors = adminDarkFieldColors(), singleLine = true, modifier = Modifier.weight(1.4f))
-                    OutlinedTextField(badge, { badge = it }, label = { Text("Badge") }, colors = adminDarkFieldColors(), singleLine = true, modifier = Modifier.weight(0.6f))
-                }
-                Spacer(modifier = Modifier.height(10.dp))
-                Button(
-                    onClick = { vm.addHomeBanner(title, highlight, subtitle, badge); title = ""; highlight = ""; subtitle = "" },
-                    enabled = highlight.isNotBlank(),
-                    colors = ButtonDefaults.buttonColors(containerColor = AdminCoral),
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp)
-                ) { Text("Add Slider Banner", color = Color.White, fontWeight = FontWeight.Bold) }
-            }
-        }
-        items(state.banners, key = { it.id }) { b ->
-            AdminWhiteCard(topAccentColor = if (b.isActive) AdminBlue else AdminCardBorder) {
-                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("${b.title} ${b.highlight}", fontWeight = FontWeight.ExtraBold, fontSize = 13.5.sp, color = AdminTextPrimary)
-                        Text(b.subtitle, fontSize = 11.sp, color = AdminTextMuted)
-                    }
-                    Switch(
-                        checked = b.isActive,
-                        onCheckedChange = { vm.toggleHomeBanner(b.id) },
-                        colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = AdminBlue)
-                    )
-                    IconButton(onClick = { vm.deleteHomeBanner(b.id) }) {
-                        Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete", tint = AdminRedAccent, modifier = Modifier.size(18.dp))
-                    }
-                }
-            }
-        }
-    }
+    AdminSlidersView(state = state, vm = vm)
 }
 
 @Composable

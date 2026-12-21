@@ -156,70 +156,7 @@ fun AdminUsersView(state: KhelGalliDataState, vm: KhelGalliViewModel, onlyAdmins
 
 @Composable
 fun AdminGamesView(state: KhelGalliDataState, vm: KhelGalliViewModel) {
-    var showAdd by remember { mutableStateOf(false) }
-
-    LazyColumn(
-        modifier = Modifier.fillMaxSize().background(AdminBackgroundBrush),
-        contentPadding = PaddingValues(14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        item {
-            AdminSectionHeader("Categories", "Manage Free Fire game modes", actionLabel = "+ Add Category", onAction = { showAdd = true })
-        }
-        items(state.gameModes, key = { it.id }) { mode ->
-            AdminWhiteCard(topAccentColor = if (mode.isEnabled) AdminMint else AdminCardBorder) {
-                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(mode.title, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp, color = AdminTextPrimary)
-                        Text("${mode.category} • Art: ${mode.artworkKey.uppercase()}", fontSize = 11.sp, color = AdminTextMuted)
-                    }
-                    Switch(
-                        checked = mode.isEnabled,
-                        onCheckedChange = { vm.toggleGameMode(mode.id) },
-                        colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = AdminMint)
-                    )
-                }
-            }
-        }
-    }
-
-    if (showAdd) {
-        var title by remember { mutableStateOf("") }
-        var category by remember { mutableStateOf("Battle Royale") }
-        AlertDialog(
-            onDismissRequest = { showAdd = false },
-            containerColor = AdminCardBg,
-            title = { Text("Add Category / Mode", fontWeight = FontWeight.ExtraBold, color = AdminTextPrimary) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(title, { title = it }, label = { Text("Mode Title (e.g. BR TRIO)") }, colors = adminDarkFieldColors(), singleLine = true)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("Battle Royale", "Clash Squad", "Lone Wolf").forEach { cat ->
-                            FilterChip(
-                                selected = category == cat,
-                                onClick = { category = cat },
-                                label = { Text(cat.take(6), fontSize = 10.sp) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = AdminCoral,
-                                    selectedLabelColor = Color.White,
-                                    containerColor = AdminFieldBg,
-                                    labelColor = AdminTextMuted
-                                )
-                            )
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                Button(onClick = {
-                    val key = when (category) { "Clash Squad" -> "cs"; "Lone Wolf" -> "lw"; else -> "br" }
-                    vm.addGameMode(title, category, key)
-                    showAdd = false
-                }, colors = ButtonDefaults.buttonColors(containerColor = AdminCoral)) { Text("Add", color = Color.White) }
-            },
-            dismissButton = { TextButton(onClick = { showAdd = false }) { Text("Cancel", color = AdminTextMuted) } }
-        )
-    }
+    AdminGameCategoriesView(state = state, vm = vm)
 }
 
 @Composable

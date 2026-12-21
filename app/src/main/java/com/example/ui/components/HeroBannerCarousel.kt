@@ -29,7 +29,11 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalContext
+import coil.compose.AsyncImage
 import com.example.R
 import com.example.model.BannerItem
 import com.example.ui.theme.*
@@ -41,7 +45,9 @@ fun HeroBannerCarousel(
     onBannerClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val slideCount = if (banners.isEmpty()) 1 else banners.size
+    val context = LocalContext.current
+    val sortedBanners = banners.sortedBy { it.order }
+    val slideCount = sortedBanners.size.coerceAtLeast(1)
     val pagerState = rememberPagerState(pageCount = { slideCount })
 
     LaunchedEffect(slideCount) {
@@ -68,21 +74,41 @@ fun HeroBannerCarousel(
             .background(KgRedDarkGlow)
             .testTag("hero_banner_carousel")
     ) { page ->
-        if (page == 0) {
-            RedWelcomeBanner(
-                gameLabel = "FREE FIRE",
-                topTitle = "WELCOME TO",
-                brandTitle = "KHEL GALLI",
-                artworkRes = R.drawable.img_mode_lw_1797776553213,
-                onClick = onBannerClick
-            )
+        val banner = sortedBanners.getOrNull(page)
+        val clickHandler: () -> Unit = {
+            val link = banner?.linkUrl?.trim().orEmpty()
+            if (link.startsWith("https://") || link.startsWith("http://")) {
+                try {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link)))
+                } catch (_: Exception) {
+                    onBannerClick()
+                }
+            } else {
+                onBannerClick()
+            }
+        }
+
+        if (banner != null && banner.imageUrl.isNotBlank()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clickable(onClick = clickHandler)
+            ) {
+                AsyncImage(
+                    model = banner.imageUrl,
+                    contentDescription = banner.title.ifBlank { banner.highlight },
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
         } else {
+            val isFirst = page % 2 == 0
             RedWelcomeBanner(
-                gameLabel = "LIVE ARENA",
-                topTitle = "PLAY & WIN",
-                brandTitle = "DAILY PRIZES",
-                artworkRes = R.drawable.img_hero_banner_1797776551117,
-                onClick = onBannerClick
+                gameLabel = banner?.badgeText?.ifBlank { if (isFirst) "FREE FIRE" else "LIVE ARENA" } ?: "FREE FIRE",
+                topTitle = banner?.title?.ifBlank { if (isFirst) "WELCOME TO" else "PLAY & WIN" } ?: "WELCOME TO",
+                brandTitle = banner?.highlight?.ifBlank { if (isFirst) "FIREx24" else "DAILY PRIZES" } ?: "FIREx24",
+                artworkRes = if (isFirst) R.drawable.img_mode_lw_1797776553213 else R.drawable.img_hero_banner_1797776551117,
+                onClick = clickHandler
             )
         }
     }
