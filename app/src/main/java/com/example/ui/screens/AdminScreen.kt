@@ -121,6 +121,7 @@ fun AdminScreen(
                 "Matches" -> "Manage Matches"
                 "Categories" -> "Manage Game Categories"
                 "Sliders" -> "Manage Sliders & Promotions"
+                "Results" -> "View & Manage Match"
                 else -> activeSection
             }
             AdminSubScreenTopBar(

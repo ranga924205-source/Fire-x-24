@@ -20,8 +20,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontStyle
@@ -30,6 +32,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.example.R
 import com.example.data.KhelGalliDataState
 import com.example.model.GameMode
@@ -387,12 +390,30 @@ private fun FeaturedEsportsCard(
             .testTag(tag)
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
-            if (customImageUrl.isNotBlank()) {
+            val hasCustomImage = customImageUrl.isNotBlank()
+            val context = LocalContext.current
+            if (hasCustomImage) {
                 AsyncImage(
-                    model = customImageUrl,
+                    model = ImageRequest.Builder(context)
+                        .data(customImageUrl)
+                        .crossfade(true)
+                        .build(),
                     contentDescription = "$titleTop $titleBottom",
                     contentScale = ContentScale.Crop,
+                    filterQuality = FilterQuality.High,
                     modifier = Modifier.fillMaxSize()
+                )
+                // Only a gentle bottom fade behind white title text so uploaded image stays bright & true
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                0.0f to Color.Transparent,
+                                0.62f to Color.Transparent,
+                                1.0f to Color.Black.copy(alpha = 0.50f)
+                            )
+                        )
                 )
             } else {
                 Image(
@@ -401,20 +422,20 @@ private fun FeaturedEsportsCard(
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
                 )
-            }
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                accentTint.copy(alpha = 0.14f),
-                                Color.Transparent,
-                                Color.Black.copy(alpha = 0.85f)
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    accentTint.copy(alpha = 0.14f),
+                                    Color.Transparent,
+                                    Color.Black.copy(alpha = 0.85f)
+                                )
                             )
                         )
-                    )
-            )
+                )
+            }
 
             // Red badge pill at top-left (only shown if non-blank)
             if (badgeText.isNotBlank()) {
@@ -568,72 +589,83 @@ fun GameModeCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Box(
+    val hasCustomImage = mode.customImageUrl.isNotBlank()
+    val context = LocalContext.current
+    Column(
         modifier = modifier
-            .aspectRatio(0.84f)
             .clip(RoundedCornerShape(16.dp))
-            .background(KgSurface)
+            .background(KgWhite)
             .border(1.dp, KgCardStrokeLight, RoundedCornerShape(16.dp))
             .clickable(onClick = onClick)
             .testTag("game_mode_${mode.id}")
     ) {
-        if (mode.customImageUrl.isNotBlank()) {
-            AsyncImage(
-                model = mode.customImageUrl,
-                contentDescription = mode.title,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
-            )
-        } else {
-            Image(
-                painter = painterResource(artworkResFor(mode.artworkKey)),
-                contentDescription = mode.title,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
-            )
-        }
         Box(
             modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(Color.Transparent, Color.Transparent, Color.Black.copy(alpha = 0.85f))
+                .fillMaxWidth()
+                .aspectRatio(0.95f)
+                .background(if (hasCustomImage) Color(0xFFF1F5F9) else KgSurface)
+        ) {
+            if (hasCustomImage) {
+                AsyncImage(
+                    model = ImageRequest.Builder(context)
+                        .data(mode.customImageUrl)
+                        .crossfade(true)
+                        .build(),
+                    contentDescription = mode.title,
+                    contentScale = ContentScale.Crop,
+                    filterQuality = FilterQuality.High,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                Image(
+                    painter = painterResource(artworkResFor(mode.artworkKey)),
+                    contentDescription = mode.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(Color.Transparent, Color.Transparent, Color.Black.copy(alpha = 0.65f))
+                            )
+                        )
+                )
+            }
+            if (liveCount > 0) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(6.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(KgRedPrimary)
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = "$liveCount LIVE",
+                        fontSize = 8.5.sp,
+                        fontWeight = FontWeight.Black,
+                        color = KgWhite
                     )
-                )
-        )
-        if (liveCount > 0) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(6.dp)
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(KgRedPrimary)
-                    .padding(horizontal = 6.dp, vertical = 2.dp)
-            ) {
-                Text(
-                    text = "$liveCount LIVE",
-                    fontSize = 8.sp,
-                    fontWeight = FontWeight.Black,
-                    color = KgWhite
-                )
+                }
             }
         }
         Box(
             modifier = Modifier
-                .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .background(Color.Black.copy(alpha = 0.82f))
+                .background(KgRedPrimary)
                 .padding(horizontal = 4.dp, vertical = 7.dp),
             contentAlignment = Alignment.Center
         ) {
             Text(
                 text = mode.title,
-                fontSize = 9.5.sp,
-                fontWeight = FontWeight.Black,
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.ExtraBold,
                 color = KgWhite,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                letterSpacing = 0.4.sp
+                letterSpacing = 0.2.sp
             )
         }
     }

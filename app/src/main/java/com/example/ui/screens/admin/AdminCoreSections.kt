@@ -90,14 +90,8 @@ fun AdminUsersView(state: KhelGalliDataState, vm: KhelGalliViewModel, onlyAdmins
                     ) {
                         Text("Edit Wallet", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = AdminBlue)
                     }
-                    OutlinedButton(
-                        onClick = { vm.toggleUserAdmin(u.id) },
-                        shape = RoundedCornerShape(8.dp),
-                        border = BorderStroke(1.dp, AdminCardBorder),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                        modifier = Modifier.heightIn(min = 38.dp)
-                    ) {
-                        Text(if (u.isAdmin) "Remove Admin" else "Make Admin", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = AdminTextPrimary)
+                    if (com.example.data.AuthAccountStore.isAdminEmail(u.email)) {
+                        AdminPillBadge("OWNER ADMIN", AdminCoralSoft, AdminCoral)
                     }
                     if (!u.isAdmin || !onlyAdmins) {
                         Button(
@@ -193,95 +187,5 @@ fun AdminMatchesView(state: KhelGalliDataState, vm: KhelGalliViewModel) {
 
 @Composable
 fun AdminResultUpdateView(state: KhelGalliDataState, vm: KhelGalliViewModel) {
-    var selectedMatchId by remember { mutableStateOf(state.tournaments.firstOrNull()?.id ?: "") }
-    val match = state.tournaments.find { it.id == selectedMatchId } ?: state.tournaments.firstOrNull()
-    var rankText by remember { mutableStateOf("1") }
-    var username by remember { mutableStateOf("") }
-    var ign by remember { mutableStateOf("") }
-    var killsText by remember { mutableStateOf("5") }
-    var prizeText by remember { mutableStateOf("100") }
-
-    LazyColumn(
-        modifier = Modifier.fillMaxSize().background(AdminBackgroundBrush),
-        contentPadding = PaddingValues(14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        item { AdminSectionHeader("Results", "Publish winners, kills & auto-credit prizes") }
-        item {
-            AdminWhiteCard {
-                Text("Select Match", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = AdminTextMuted)
-                Spacer(modifier = Modifier.height(6.dp))
-                state.tournaments.forEach { m ->
-                    val active = m.id == match?.id
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 2.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(if (active) AdminCoralSoft else AdminFieldBg)
-                            .border(1.dp, if (active) AdminCoral else AdminCardBorder, RoundedCornerShape(8.dp))
-                            .clickable { selectedMatchId = m.id }
-                            .padding(10.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("#${m.matchNumber} ${m.title}", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = AdminTextPrimary)
-                        AdminPillBadge(
-                            m.status.label,
-                            if (m.status == MatchStatus.COMPLETED) AdminMint.copy(alpha = 0.2f) else AdminBlue.copy(alpha = 0.2f),
-                            if (m.status == MatchStatus.COMPLETED) AdminMint else AdminBlue
-                        )
-                    }
-                }
-            }
-        }
-        if (match != null) {
-            item {
-                AdminWhiteCard {
-                    Text("Add Winner Row • #${match.matchNumber}", fontWeight = FontWeight.ExtraBold, fontSize = 13.5.sp, color = AdminTextPrimary)
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(rankText, { rankText = it.filter(Char::isDigit) }, label = { Text("Rank") }, colors = adminDarkFieldColors(), singleLine = true, modifier = Modifier.weight(0.6f))
-                        OutlinedTextField(username, { username = it }, label = { Text("Username") }, colors = adminDarkFieldColors(), singleLine = true, modifier = Modifier.weight(1.4f))
-                    }
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(ign, { ign = it }, label = { Text("IGN") }, colors = adminDarkFieldColors(), singleLine = true, modifier = Modifier.weight(1.2f))
-                        OutlinedTextField(killsText, { killsText = it.filter(Char::isDigit) }, label = { Text("Kills") }, colors = adminDarkFieldColors(), singleLine = true, modifier = Modifier.weight(0.7f))
-                        OutlinedTextField(prizeText, { prizeText = it.filter(Char::isDigit) }, label = { Text("₹ Win") }, colors = adminDarkFieldColors(), singleLine = true, modifier = Modifier.weight(0.9f))
-                    }
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Button(
-                        onClick = {
-                            vm.addOrUpdateMatchResult(
-                                match.id,
-                                rankText.toIntOrNull() ?: 1,
-                                username,
-                                ign,
-                                killsText.toIntOrNull() ?: 0,
-                                prizeText.toIntOrNull() ?: 0
-                            )
-                            username = ""; ign = ""
-                        },
-                        enabled = username.isNotBlank(),
-                        colors = ButtonDefaults.buttonColors(containerColor = AdminCoral),
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp)
-                    ) { Text("Save Result & Credit Prize", color = Color.White, fontWeight = FontWeight.Bold) }
-                }
-            }
-            items(match.results, key = { "${match.id}_${it.rank}_${it.username}" }) { r ->
-                AdminWhiteCard(contentPadding = PaddingValues(12.dp)) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("#${r.rank}  ${r.username} (${r.kills} kills)", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = AdminTextPrimary)
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            AdminCoinDot(13.dp)
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("${r.winnings}", fontWeight = FontWeight.ExtraBold, color = AdminMint)
-                        }
-                    }
-                }
-            }
-        }
-    }
+    AdminMatchResultsView(state = state, vm = vm)
 }

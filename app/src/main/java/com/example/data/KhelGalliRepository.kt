@@ -11,7 +11,8 @@ import java.util.Locale
 import java.util.UUID
 
 data class KhelGalliDataState(
-    val isLoggedIn: Boolean = true,
+    val isLoggedIn: Boolean = false,
+    val hasRegisteredAccounts: Boolean = false,
     val currentUser: User = SeedData.defaultUser,
     val allUsers: List<User> = listOf(SeedData.defaultUser) + SeedData.otherUsers,
     val gameModes: List<GameMode> = SeedData.gameModes,
@@ -51,8 +52,30 @@ data class KhelGalliDataState(
 }
 
 class KhelGalliRepository {
+    private var authStore: AuthAccountStore? = null
     private val _state = MutableStateFlow(KhelGalliDataState())
     val state: StateFlow<KhelGalliDataState> = _state.asStateFlow()
+
+    fun attachAuthStore(store: AuthAccountStore) {
+        authStore = store
+        val storedUsers = store.loadAccounts().map { it.user }
+        val activeUser = store.getActiveSessionUser()
+        _state.update { s ->
+            val mergedUsers = (s.allUsers.filterNot { existing ->
+                storedUsers.any { it.id == existing.id }
+            } + storedUsers)
+            s.copy(
+                isLoggedIn = activeUser != null,
+                hasRegisteredAccounts = storedUsers.isNotEmpty(),
+                currentUser = activeUser ?: s.currentUser,
+                allUsers = mergedUsers
+            )
+        }
+    }
+
+    fun persistUserSnapshot(user: User) {
+        authStore?.updateStoredUser(user)
+    }
 
     private fun nowLabel(): String {
         return SimpleDateFormat("dd MMM, hh:mm a", Locale.getDefault()).format(Date())
@@ -240,6 +263,7 @@ class KhelGalliRepository {
                 phone = phone.trim(),
                 ign = ign.trim()
             )
+            authStore?.updateStoredUser(updated)
             s.copy(
                 currentUser = updated,
                 allUsers = s.allUsers.map { if (it.id == updated.id) updated else it }
@@ -422,7 +446,124 @@ class KhelGalliRepository {
     }
 
     fun logout() {
+        authStore?.setSession(null)
         _state.update { it.copy(isLoggedIn = false) }
+    }
+
+    fun registerUser(
+        firstName: String,
+        lastName: String,
+        username: String,
+        phone: String,
+        email: String,
+        password: String,
+        promoCode: String
+    ): AuthResult {
+        val store = authStore ?: return AuthResult.Error("Account storage unavailable.")
+        val currentState = _state.value
+        val cleanPromo = promoCode.trim().uppercase()
+
+        var bonusAmount = 0.0
+        var promoNote = ""
+        var matchedRedeemId: String? = null
+
+        if (cleanPromo.isNotEmpty()) {
+            val redeem = currentState.redeemCodes.find {
+                it.code.equals(cleanPromo, ignoreCase = true) && it.isActive && it.usedCount < it.maxUses
+            }
+            val referrer = currentState.allUsers.find {
+                it.referralCode.equals(cleanPromo, ignoreCase = true)
+            }
+            when {
+                redeem != null -> {
+                    bonusAmount = redeem.value.toDouble()
+                    promoNote = "Promo code ${redeem.code} applied (+₹${redeem.value} bonus)"
+                    matchedRedeemId = redeem.id
+                }
+                referrer != null -> {
+                    bonusAmount = currentState.appConfig.referralBonus.toDouble()
+                    promoNote = "Referral code ${referrer.referralCode} applied (+₹${currentState.appConfig.referralBonus} bonus)"
+                }
+                else -> {
+                    return AuthResult.Error("Invalid or expired promo code. Leave blank to continue.")
+                }
+            }
+        }
+
+        val result = store.registerAccount(
+            firstName = firstName,
+            lastName = lastName,
+            username = username,
+            phone = phone,
+            email = email,
+            password = password,
+            promoCode = cleanPromo,
+            welcomeBonus = bonusAmount,
+            existingUsernames = currentState.allUsers.map { it.username }.toSet()
+        )
+
+        if (result is AuthResult.Success) {
+            val user = result.user
+            val welcomeNotif = AppNotification(
+                id = "notif_${UUID.randomUUID().toString().take(8)}",
+                title = "Welcome to FIREx24!",
+                message = if (bonusAmount > 0) "Account created! $promoNote." else "Your account is ready. Join your first tournament now!",
+                type = NotificationType.OFFER,
+                timestampLabel = nowLabel()
+            )
+            val bonusTx = if (bonusAmount > 0) {
+                WalletTransaction(
+                    id = "tx_${UUID.randomUUID().toString().take(8)}",
+                    userId = user.id,
+                    type = TransactionType.DEPOSIT,
+                    amount = bonusAmount,
+                    status = TransactionStatus.COMPLETED,
+                    title = "Sign-Up Bonus",
+                    subtitle = promoNote.ifEmpty { "Welcome Reward" },
+                    timestampLabel = nowLabel()
+                )
+            } else null
+
+            _state.update { s ->
+                s.copy(
+                    isLoggedIn = true,
+                    hasRegisteredAccounts = true,
+                    currentUser = user,
+                    allUsers = listOf(user) + s.allUsers.filterNot { it.id == user.id },
+                    transactions = if (bonusTx != null) listOf(bonusTx) + s.transactions else s.transactions,
+                    notifications = listOf(welcomeNotif) + s.notifications,
+                    redeemCodes = if (matchedRedeemId != null) {
+                        s.redeemCodes.map {
+                            if (it.id == matchedRedeemId) it.copy(usedCount = it.usedCount + 1) else it
+                        }
+                    } else s.redeemCodes
+                )
+            }
+        }
+        return result
+    }
+
+    fun loginWithPhone(phone: String, password: String): AuthResult {
+        val store = authStore ?: return AuthResult.Error("Account storage unavailable.")
+        val result = store.authenticate(phone, password)
+        if (result is AuthResult.Success) {
+            val user = result.user
+            _state.update { s ->
+                s.copy(
+                    isLoggedIn = true,
+                    hasRegisteredAccounts = true,
+                    currentUser = user,
+                    allUsers = s.allUsers.map { if (it.id == user.id) user else it }
+                        .let { list -> if (list.any { it.id == user.id }) list else listOf(user) + list }
+                )
+            }
+        }
+        return result
+    }
+
+    fun resetPassword(phone: String, email: String, newPassword: String): AuthResult {
+        val store = authStore ?: return AuthResult.Error("Account storage unavailable.")
+        return store.resetPassword(phone, email, newPassword)
     }
 
     fun login(email: String, username: String? = null) {
@@ -485,7 +626,7 @@ class KhelGalliRepository {
     fun toggleUserAdmin(userId: String) {
         _state.update { s ->
             val updatedUsers = s.allUsers.map { u ->
-                if (u.id == userId) u.copy(isAdmin = !u.isAdmin) else u
+                if (u.id == userId) u.copy(isAdmin = AuthAccountStore.isAdminEmail(u.email)) else u
             }
             val updatedCurrent = updatedUsers.find { it.id == s.currentUser.id } ?: s.currentUser
             s.copy(allUsers = updatedUsers, currentUser = updatedCurrent)
@@ -1353,6 +1494,132 @@ class KhelGalliRepository {
             )
         }
         logStaff("Updated Home Mode card: ${updated.titleTop} ${updated.titleBottom}")
+    }
+
+    fun submitBatchMatchResults(
+        matchId: String,
+        rows: List<MatchResultRow>,
+        screenshots: List<String>,
+        note: String
+    ): Int {
+        var totalCredited = 0
+        _state.update { s ->
+            val target = s.tournaments.find { it.id == matchId } ?: return@update s
+            val prevByUser = target.results.associateBy { it.username.lowercase(Locale.ROOT) }
+            val cleanRows = rows
+                .filter { it.username.isNotBlank() }
+                .sortedWith(compareBy({ if (it.rank > 0) it.rank else Int.MAX_VALUE }, { -it.winnings }, { -it.kills }))
+
+            var updatedUsers = s.allUsers
+            var updatedTxs = s.transactions
+            var updatedLeaderboard = s.leaderboard.toMutableList()
+            val newNotifs = mutableListOf<AppNotification>()
+
+            cleanRows.forEach { row ->
+                val prev = prevByUser[row.username.lowercase(Locale.ROOT)]
+                val winDelta = row.winnings - (prev?.winnings ?: 0)
+                val killsDelta = row.kills - (prev?.kills ?: 0)
+                val prevWon = (prev?.rank ?: 0) == 1
+                val nowWon = row.rank == 1
+                val winCountDelta = (if (nowWon) 1 else 0) - (if (prevWon) 1 else 0)
+
+                if (winDelta > 0) totalCredited += winDelta
+
+                val matchedUser = updatedUsers.find {
+                    it.username.equals(row.username, ignoreCase = true) ||
+                        it.ign.equals(row.ign, ignoreCase = true)
+                }
+
+                if (matchedUser != null && (winDelta != 0 || killsDelta != 0 || winCountDelta != 0)) {
+                    updatedUsers = updatedUsers.map { u ->
+                        if (u.id == matchedUser.id) {
+                            u.copy(
+                                wallet = u.wallet.copy(
+                                    winnings = (u.wallet.winnings + winDelta).coerceAtLeast(0.0)
+                                ),
+                                stats = u.stats.copy(
+                                    totalKills = (u.stats.totalKills + killsDelta).coerceAtLeast(0),
+                                    totalWins = (u.stats.totalWins + winCountDelta).coerceAtLeast(0),
+                                    totalWinnings = (u.stats.totalWinnings + winDelta).coerceAtLeast(0)
+                                )
+                            )
+                        } else u
+                    }
+                    if (winDelta > 0) {
+                        updatedTxs = listOf(
+                            WalletTransaction(
+                                id = "tx_${UUID.randomUUID().toString().take(8)}",
+                                userId = matchedUser.id,
+                                type = TransactionType.WIN,
+                                amount = winDelta.toDouble(),
+                                status = TransactionStatus.COMPLETED,
+                                title = "Prize Won • Match #${target.matchNumber}",
+                                subtitle = "Rank #${row.rank.coerceAtLeast(1)} • ${row.kills} kills",
+                                timestampLabel = nowLabel()
+                            )
+                        ) + updatedTxs
+                    }
+                    if (matchedUser.id == s.currentUser.id && (winDelta > 0 || row.rank > 0)) {
+                        newNotifs.add(
+                            AppNotification(
+                                id = "notif_${UUID.randomUUID().toString().take(8)}",
+                                title = "Result Published • #${target.matchNumber}",
+                                message = "Rank #${if (row.rank > 0) row.rank else "-"} • ${row.kills} kills • ₹${row.winnings} prize credited!",
+                                type = NotificationType.TOURNAMENT,
+                                timestampLabel = "Just now",
+                                isRead = false
+                            )
+                        )
+                    }
+                }
+
+                val lbIdx = updatedLeaderboard.indexOfFirst { it.username.equals(row.username, ignoreCase = true) }
+                if (lbIdx >= 0) {
+                    val cur = updatedLeaderboard[lbIdx]
+                    updatedLeaderboard[lbIdx] = cur.copy(
+                        totalWinnings = (cur.totalWinnings + winDelta).coerceAtLeast(0),
+                        totalKills = (cur.totalKills + killsDelta).coerceAtLeast(0),
+                        totalWins = (cur.totalWins + winCountDelta).coerceAtLeast(0)
+                    )
+                } else if (row.winnings > 0 || row.kills > 0) {
+                    updatedLeaderboard.add(
+                        LeaderboardEntry(
+                            id = "lb_${UUID.randomUUID().toString().take(6)}",
+                            username = row.username,
+                            ign = row.ign.ifBlank { row.username },
+                            totalWinnings = row.winnings.coerceAtLeast(0),
+                            totalKills = row.kills.coerceAtLeast(0),
+                            totalWins = if (nowWon) 1 else 0,
+                            matchesPlayed = 1
+                        )
+                    )
+                }
+            }
+
+            val cleanedScreens = screenshots.filter { it.isNotBlank() }
+            val updatedMatches = s.tournaments.map { m ->
+                if (m.id == matchId) {
+                    m.copy(
+                        status = MatchStatus.COMPLETED,
+                        results = cleanRows,
+                        resultScreenshots = cleanedScreens,
+                        resultImageUrl = cleanedScreens.firstOrNull() ?: m.resultImageUrl,
+                        resultNote = note.trim()
+                    )
+                } else m
+            }
+            val updatedCurrent = updatedUsers.find { it.id == s.currentUser.id } ?: s.currentUser
+            s.copy(
+                tournaments = updatedMatches,
+                allUsers = updatedUsers,
+                currentUser = updatedCurrent,
+                transactions = updatedTxs,
+                leaderboard = updatedLeaderboard.sortedByDescending { it.totalWinnings },
+                notifications = newNotifs + s.notifications
+            )
+        }
+        logStaff("Submitted match result & distributed ₹$totalCredited")
+        return totalCredited
     }
 }
 

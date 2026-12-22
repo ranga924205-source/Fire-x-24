@@ -5,6 +5,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 
 private val KhelGalliDarkColorScheme = darkColorScheme(
@@ -41,10 +44,17 @@ private val KhelGalliShapes = Shapes(
 fun KhelGalliTheme(
     content: @Composable () -> Unit
 ) {
-    MaterialTheme(
-        colorScheme = KhelGalliDarkColorScheme,
-        typography = KhelGalliTypography,
-        shapes = KhelGalliShapes,
-        content = content
+    val currentDensity = LocalDensity.current
+    val boostedDensity = Density(
+        density = currentDensity.density,
+        fontScale = (currentDensity.fontScale * 1.07f).coerceAtMost(1.35f)
     )
+    CompositionLocalProvider(LocalDensity provides boostedDensity) {
+        MaterialTheme(
+            colorScheme = KhelGalliDarkColorScheme,
+            typography = KhelGalliTypography,
+            shapes = KhelGalliShapes,
+            content = content
+        )
+    }
 }

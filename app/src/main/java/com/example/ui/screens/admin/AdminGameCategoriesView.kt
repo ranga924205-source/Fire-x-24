@@ -18,6 +18,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -182,10 +183,12 @@ fun AdminGameCategoriesView(state: KhelGalliDataState, vm: KhelGalliViewModel) {
                         model = imageUrl,
                         contentDescription = "Selected category preview",
                         contentScale = ContentScale.Crop,
+                        filterQuality = FilterQuality.High,
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(110.dp)
                             .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0xFFF1F5F9))
                             .border(1.dp, AdminCardBorder, RoundedCornerShape(10.dp))
                     )
                 }
@@ -462,13 +465,14 @@ private fun GameCategoryGridCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(0.95f)
-                .background(Color(0xFF1E293B))
+                .background(Color(0xFFF1F5F9))
         ) {
             if (mode.customImageUrl.isNotBlank()) {
                 AsyncImage(
                     model = mode.customImageUrl,
                     contentDescription = mode.title,
                     contentScale = ContentScale.Crop,
+                    filterQuality = FilterQuality.High,
                     modifier = Modifier.fillMaxSize()
                 )
             } else {

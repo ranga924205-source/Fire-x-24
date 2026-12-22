@@ -1,7 +1,10 @@
 package com.example.ui
 
-import androidx.lifecycle.ViewModel
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.AuthAccountStore
+import com.example.data.AuthResult
 import com.example.data.KhelGalliDataState
 import com.example.data.KhelGalliRepository
 import com.example.model.*
@@ -9,6 +12,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -23,12 +28,27 @@ data class ModalUiState(
     val toastMessage: String? = null
 )
 
-class KhelGalliViewModel : ViewModel() {
+class KhelGalliViewModel(application: Application) : AndroidViewModel(application) {
     private val repository = KhelGalliRepository()
+    private val authStore = AuthAccountStore(application.applicationContext)
     val dataState: StateFlow<KhelGalliDataState> = repository.state
 
     private val _backStack = MutableStateFlow(listOf(NavDestination(Page.HOME)))
     val backStack: StateFlow<List<NavDestination>> = _backStack.asStateFlow()
+
+    init {
+        repository.attachAuthStore(authStore)
+        viewModelScope.launch {
+            repository.state
+                .map { it.isLoggedIn to it.currentUser }
+                .distinctUntilChanged()
+                .collect { (loggedIn, user) ->
+                    if (loggedIn) {
+                        repository.persistUserSnapshot(user)
+                    }
+                }
+        }
+    }
 
     private val _modals = MutableStateFlow(ModalUiState())
     val modals: StateFlow<ModalUiState> = _modals.asStateFlow()
@@ -211,10 +231,57 @@ class KhelGalliViewModel : ViewModel() {
         _backStack.value = listOf(NavDestination(Page.LOGIN))
     }
 
+    fun signUp(
+        firstName: String,
+        lastName: String,
+        username: String,
+        phone: String,
+        email: String,
+        password: String,
+        promoCode: String
+    ): AuthResult {
+        val res = repository.registerUser(
+            firstName = firstName,
+            lastName = lastName,
+            username = username,
+            phone = phone,
+            email = email,
+            password = password,
+            promoCode = promoCode
+        )
+        if (res is AuthResult.Success) {
+            _backStack.value = listOf(NavDestination(Page.HOME))
+            val welcomeMsg = if (res.user.isAdmin) {
+                "Welcome to FIREx24, ${res.user.firstName}! (Admin access enabled)"
+            } else {
+                "Account created! Welcome to FIREx24, ${res.user.firstName}!"
+            }
+            showToast(welcomeMsg)
+        }
+        return res
+    }
+
+    fun signIn(phone: String, password: String): AuthResult {
+        val res = repository.loginWithPhone(phone, password)
+        if (res is AuthResult.Success) {
+            _backStack.value = listOf(NavDestination(Page.HOME))
+            showToast("Welcome back, ${res.user.firstName.ifBlank { res.user.username }}!")
+        }
+        return res
+    }
+
+    fun resetPassword(phone: String, email: String, newPassword: String): AuthResult {
+        val res = repository.resetPassword(phone, email, newPassword)
+        if (res is AuthResult.Success) {
+            showToast("Password updated! You can login now.")
+        }
+        return res
+    }
+
     fun login(email: String, username: String? = null) {
         repository.login(email, username)
         _backStack.value = listOf(NavDestination(Page.HOME))
-        showToast("Welcome back to Khel Galli!")
+        showToast("Welcome back to FIREx24!")
     }
 
     // ---- Admin Panel Actions ----
@@ -569,5 +636,18 @@ class KhelGalliViewModel : ViewModel() {
     fun updateHomeFeaturedMode(updated: HomeFeaturedMode) {
         repository.updateHomeFeaturedMode(updated)
         showToast("Home mode card updated!")
+    }
+
+    fun submitBatchMatchResults(
+        matchId: String,
+        rows: List<MatchResultRow>,
+        screenshots: List<String>,
+        note: String
+    ) {
+        val totalCredited = repository.submitBatchMatchResults(matchId, rows, screenshots, note)
+        showToast(
+            if (totalCredited > 0) "Result saved! ₹$totalCredited prize distributed"
+            else "Match result saved & marked Completed!"
+        )
     }
 }

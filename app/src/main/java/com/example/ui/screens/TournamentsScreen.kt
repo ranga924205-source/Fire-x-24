@@ -24,6 +24,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -355,7 +356,20 @@ private fun ScreenshotMatchCard(
                     model = match.bannerImageUrl,
                     contentDescription = match.title,
                     contentScale = ContentScale.Crop,
+                    filterQuality = FilterQuality.High,
                     modifier = Modifier.fillMaxSize()
+                )
+                // Keep left side fully clear and only a light scrim on right for text readability
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.horizontalGradient(
+                                0.0f to Color.Transparent,
+                                0.42f to Color.Black.copy(alpha = 0.16f),
+                                1.0f to Color.Black.copy(alpha = 0.60f)
+                            )
+                        )
                 )
             } else {
                 Image(
@@ -364,19 +378,19 @@ private fun ScreenshotMatchCard(
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
                 )
-            }
-            // Rich crimson-black gradient heavier on the right so rules overlay reads razor-sharp
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.horizontalGradient(
-                            0.0f to Color(0xFF190406).copy(alpha = 0.25f),
-                            0.35f to Color(0xFF1C0305).copy(alpha = 0.72f),
-                            1.0f to Color(0xFF120203).copy(alpha = 0.94f)
+                // Rich crimson-black gradient heavier on the right so rules overlay reads razor-sharp
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.horizontalGradient(
+                                0.0f to Color(0xFF190406).copy(alpha = 0.25f),
+                                0.35f to Color(0xFF1C0305).copy(alpha = 0.72f),
+                                1.0f to Color(0xFF120203).copy(alpha = 0.94f)
+                            )
                         )
-                    )
-            )
+                )
+            }
 
             // Top-left FREE FIRE micro tag
             Box(

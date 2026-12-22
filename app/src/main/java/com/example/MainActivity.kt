@@ -91,8 +91,13 @@ fun KhelGalliApp(vm: KhelGalliViewModel = viewModel()) {
         Page.HOME, Page.REFERRAL, Page.LEADERBOARD, Page.WALLET, Page.PROFILE
     )
 
-    val containerColor = when (current.page) {
-        Page.HOME, Page.GAME_MODES, Page.TOURNAMENTS, Page.MATCH_DETAILS, Page.JOIN_MATCH, Page.REFERRAL, Page.WALLET, Page.ADD_MONEY, Page.WITHDRAW, Page.LEADERBOARD, Page.PROFILE, Page.ADMIN -> androidx.compose.ui.graphics.Color.White
+    val containerColor = when {
+        !state.isLoggedIn || current.page == Page.LOGIN || current.page == Page.SIGNUP -> androidx.compose.ui.graphics.Color.White
+        current.page in setOf(
+            Page.HOME, Page.GAME_MODES, Page.TOURNAMENTS, Page.MATCH_DETAILS, Page.JOIN_MATCH,
+            Page.REFERRAL, Page.WALLET, Page.ADD_MONEY, Page.WITHDRAW, Page.LEADERBOARD,
+            Page.PROFILE, Page.ADMIN
+        ) -> androidx.compose.ui.graphics.Color.White
         else -> KgBackground
     }
 
@@ -119,7 +124,16 @@ fun KhelGalliApp(vm: KhelGalliViewModel = viewModel()) {
                 .padding(innerPadding)
         ) {
             if (!state.isLoggedIn) {
-                AuthScreen(onLoginSuccess = { email, username -> vm.login(email, username) })
+                AuthScreen(
+                    startOnSignUp = !state.hasRegisteredAccounts && current.page != Page.LOGIN,
+                    onSignUp = { first, last, user, phone, email, pass, promo ->
+                        vm.signUp(first, last, user, phone, email, pass, promo)
+                    },
+                    onSignIn = { phone, pass -> vm.signIn(phone, pass) },
+                    onResetPassword = { phone, email, newPass ->
+                        vm.resetPassword(phone, email, newPass)
+                    }
+                )
             } else {
                 val refreshablePages = setOf(
                     Page.HOME, Page.REFERRAL, Page.LEADERBOARD,
@@ -242,7 +256,11 @@ fun KhelGalliApp(vm: KhelGalliViewModel = viewModel()) {
                         onOpenStats = { vm.navigate(Page.GAME_STATS) },
                         onOpenLeaderboard = { vm.navigate(Page.LEADERBOARD) },
                         onOpenSupport = { vm.openSupport() },
-                        onOpenAdmin = { vm.navigate(Page.ADMIN) },
+                        onOpenAdmin = {
+                            if (state.currentUser.isAdmin && com.example.data.AuthAccountStore.isAdminEmail(state.currentUser.email)) {
+                                vm.navigate(Page.ADMIN)
+                            }
+                        },
                         onLogout = { vm.logout() }
                     )
 
@@ -257,15 +275,28 @@ fun KhelGalliApp(vm: KhelGalliViewModel = viewModel()) {
                         onBack = { vm.navigateBack() }
                     )
 
-                    Page.ADMIN -> AdminScreen(
-                        state = state,
-                        vm = vm,
-                        isRefreshing = isRefreshing,
-                        onBack = { vm.navigateBack() }
-                    )
+                    Page.ADMIN -> {
+                        if (state.currentUser.isAdmin && com.example.data.AuthAccountStore.isAdminEmail(state.currentUser.email)) {
+                            AdminScreen(
+                                state = state,
+                                vm = vm,
+                                isRefreshing = isRefreshing,
+                                onBack = { vm.navigateBack() }
+                            )
+                        } else {
+                            LaunchedEffect(Unit) { vm.navigate(Page.HOME, clearToRoot = true) }
+                        }
+                    }
 
                     Page.LOGIN, Page.SIGNUP -> AuthScreen(
-                        onLoginSuccess = { email, username -> vm.login(email, username) }
+                        startOnSignUp = current.page == Page.SIGNUP,
+                        onSignUp = { first, last, user, phone, email, pass, promo ->
+                            vm.signUp(first, last, user, phone, email, pass, promo)
+                        },
+                        onSignIn = { phone, pass -> vm.signIn(phone, pass) },
+                        onResetPassword = { phone, email, newPass ->
+                            vm.resetPassword(phone, email, newPass)
+                        }
                     )
                     }
                 }

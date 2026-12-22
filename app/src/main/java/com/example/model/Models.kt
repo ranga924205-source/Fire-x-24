@@ -108,6 +108,7 @@ data class Tournament(
     val matchTypeLabel: String = "",
     val bannerImageUrl: String = "",
     val resultImageUrl: String = "",
+    val resultScreenshots: List<String> = emptyList(),
     val resultNote: String = "",
     val customRules: List<String> = emptyList(),
     val players: List<PlayerSlot> = emptyList(),
@@ -148,7 +149,9 @@ data class User(
     val isBanned: Boolean = false,
     val isAdmin: Boolean = false,
     val stats: UserStats = UserStats(),
-    val notificationsEnabled: Boolean = true
+    val notificationsEnabled: Boolean = true,
+    val firstName: String = "",
+    val lastName: String = ""
 )
 
 data class WalletTransaction(

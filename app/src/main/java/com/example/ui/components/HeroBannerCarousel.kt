@@ -20,6 +20,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
@@ -92,12 +93,14 @@ fun HeroBannerCarousel(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    .background(Color(0xFFF1F5F9))
                     .clickable(onClick = clickHandler)
             ) {
                 AsyncImage(
                     model = banner.imageUrl,
                     contentDescription = banner.title.ifBlank { banner.highlight },
                     contentScale = ContentScale.Crop,
+                    filterQuality = FilterQuality.High,
                     modifier = Modifier.fillMaxSize()
                 )
             }

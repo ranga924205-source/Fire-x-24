@@ -192,7 +192,7 @@ fun ProfileScreen(
                 ProfileMenuRow("Game Statistics", "View kills, wins & career performance", Icons.Rounded.BarChart, Color(0xFFD97706), "profile_stats_row", onOpenStats)
                 ProfileMenuRow("Global Leaderboard", "See top earners and fraggers", Icons.Rounded.EmojiEvents, Color(0xFFEAB308), "profile_leaderboard_row", onOpenLeaderboard)
                 ProfileMenuRow("24×7 Support", "WhatsApp, Telegram & dispute desk", Icons.Rounded.SupportAgent, KgWhatsapp, "profile_support_row", onOpenSupport)
-                if (user.isAdmin) {
+                if (user.isAdmin && com.example.data.AuthAccountStore.isAdminEmail(user.email)) {
                     ProfileMenuRow("Admin Panel", "Manage matches, rooms, users & rules", Icons.Rounded.AdminPanelSettings, KgRedDeep, "profile_admin_row", onOpenAdmin)
                 }
                 ProfileMenuRow("Log Out", "Sign out of your Khel Galli account", Icons.AutoMirrored.Rounded.Logout, KgRedPrimary, "profile_logout_row", onClick = {

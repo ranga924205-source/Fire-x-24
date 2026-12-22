@@ -25,8 +25,10 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
@@ -36,6 +38,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.example.data.KhelGalliDataState
 import com.example.model.MatchStatus
 import com.example.ui.components.artworkResFor
@@ -167,17 +170,24 @@ private fun ScreenshotStyleModeCard(
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             // Top Artwork Container
+            val hasCustomImage = item.customImageUrl.isNotBlank()
+            val context = LocalContext.current
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(0.96f)
-                    .background(KgRedDarkGlow)
+                    .background(if (hasCustomImage) Color(0xFFF1F5F9) else KgRedDarkGlow)
             ) {
-                if (item.customImageUrl.isNotBlank()) {
+                if (hasCustomImage) {
+                    // Render user-uploaded photo cleanly at full original quality & brightness
                     AsyncImage(
-                        model = item.customImageUrl,
+                        model = ImageRequest.Builder(context)
+                            .data(item.customImageUrl)
+                            .crossfade(true)
+                            .build(),
                         contentDescription = item.barTitle,
                         contentScale = ContentScale.Crop,
+                        filterQuality = FilterQuality.High,
                         modifier = Modifier.fillMaxSize()
                     )
                 } else {
@@ -187,37 +197,53 @@ private fun ScreenshotStyleModeCard(
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
                     )
-                }
-                // Dramatic crimson/black esports tint matching screenshot art style
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                colors = listOf(
-                                    Color(0xFF1F0305).copy(alpha = 0.42f),
-                                    KgRedPrimary.copy(alpha = 0.28f),
-                                    Color(0xFF140102).copy(alpha = 0.88f)
+                    // Dramatic crimson/black tint only for default bundled artwork
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    colors = listOf(
+                                        Color(0xFF1F0305).copy(alpha = 0.42f),
+                                        KgRedPrimary.copy(alpha = 0.28f),
+                                        Color(0xFF140102).copy(alpha = 0.88f)
+                                    )
                                 )
                             )
-                        )
-                )
-
-                // Top-left subtle KG mark
-                Text(
-                    text = "KG",
-                    color = KgWhite.copy(alpha = 0.92f),
-                    fontFamily = OutfitFontFamily,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    fontStyle = FontStyle.Italic,
-                    style = TextStyle(
-                        shadow = Shadow(color = KgRedPrimary, offset = Offset(0f, 1f), blurRadius = 4f)
-                    ),
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(6.dp)
-                )
+                    )
+                    // Top-left subtle KG mark
+                    Text(
+                        text = "KG",
+                        color = KgWhite.copy(alpha = 0.92f),
+                        fontFamily = OutfitFontFamily,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontStyle = FontStyle.Italic,
+                        style = TextStyle(
+                            shadow = Shadow(color = KgRedPrimary, offset = Offset(0f, 1f), blurRadius = 4f)
+                        ),
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(6.dp)
+                    )
+                    // Bottom bold italic overlay title on default artwork
+                    Text(
+                        text = item.artOverlayText,
+                        color = KgWhite,
+                        fontFamily = OutfitFontFamily,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontStyle = FontStyle.Italic,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = TextStyle(
+                            shadow = Shadow(color = KgRedPrimary, offset = Offset(0f, 2f), blurRadius = 6f)
+                        ),
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = 6.dp, start = 4.dp, end = 4.dp)
+                    )
+                }
 
                 // Top-right green-dot live match counter badge
                 if (item.matchCount > 0) {
@@ -226,7 +252,7 @@ private fun ScreenshotStyleModeCard(
                             .align(Alignment.TopEnd)
                             .padding(6.dp)
                             .clip(CircleShape)
-                            .background(Color.Black.copy(alpha = 0.55f))
+                            .background(Color.Black.copy(alpha = 0.62f))
                             .padding(horizontal = 6.dp, vertical = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(3.dp)
@@ -240,46 +266,28 @@ private fun ScreenshotStyleModeCard(
                         Text(
                             text = item.matchCount.toString(),
                             color = KgWhite,
-                            fontSize = 9.5.sp,
+                            fontSize = 10.sp,
                             fontWeight = FontWeight.ExtraBold
                         )
                     }
                 }
-
-                // Bottom bold italic overlay title on the artwork
-                Text(
-                    text = item.artOverlayText,
-                    color = KgWhite,
-                    fontFamily = OutfitFontFamily,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    fontStyle = FontStyle.Italic,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    style = TextStyle(
-                        shadow = Shadow(color = KgRedPrimary, offset = Offset(0f, 2f), blurRadius = 6f)
-                    ),
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(bottom = 6.dp, start = 4.dp, end = 4.dp)
-                )
             }
 
             // Bottom Solid Red Label Bar
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(34.dp)
+                    .height(36.dp)
                     .background(KgRedPrimary)
-                    .padding(horizontal = 4.dp),
+                    .padding(horizontal = 5.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = item.barTitle,
                     color = KgWhite,
-                    fontSize = 10.sp,
+                    fontSize = 11.sp,
                     fontWeight = FontWeight.ExtraBold,
-                    letterSpacing = 0.3.sp,
+                    letterSpacing = 0.2.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )

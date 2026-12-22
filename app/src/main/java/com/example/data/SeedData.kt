@@ -12,7 +12,7 @@ object SeedData {
         referralCode = "KHEL2026",
         wallet = Wallet(deposit = 250.0, winnings = 480.0, bonus = 75.0),
         isKycVerified = true,
-        isAdmin = true,
+        isAdmin = false,
         stats = UserStats(
             matchesPlayed = 28,
             totalWins = 6,
