@@ -99,14 +99,47 @@ jobs:
             echo "Generated temporary debug.keystore"
           fi
 
+          keytool -list -keystore debug.keystore -storepass android -alias androiddebugkey
+
       - name: Build Debug APK
         shell: bash
         run: ./gradlew :app:assembleDebug --no-daemon --stacktrace
 
+      - name: Align, Sign (v1+v2+v3), and Verify APK
+        shell: bash
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          ZIPALIGN="$(find "$SDK_ROOT/build-tools" -name zipalign -type f 2>/dev/null | sort -V | tail -n 1)"
+          APKSIGNER="$(find "$SDK_ROOT/build-tools" -name apksigner -type f 2>/dev/null | sort -V | tail -n 1)"
+          AAPT2="$(find "$SDK_ROOT/build-tools" -name aapt2 -type f 2>/dev/null | sort -V | tail -n 1)"
+
+          RAW_APK="app/build/outputs/apk/debug/app-debug.apk"
+          ALIGNED_APK="app/build/outputs/apk/debug/app-debug-aligned.apk"
+          FINAL_APK="app/build/outputs/apk/debug/FIREx24-latest.apk"
+
+          "$ZIPALIGN" -f -P 16 4 "$RAW_APK" "$ALIGNED_APK"
+          "$APKSIGNER" sign \
+            --ks debug.keystore \
+            --ks-pass pass:android \
+            --ks-key-alias androiddebugkey \
+            --key-pass pass:android \
+            --v1-signing-enabled true \
+            --v2-signing-enabled true \
+            --v3-signing-enabled true \
+            --out "$FINAL_APK" \
+            "$ALIGNED_APK"
+
+          "$APKSIGNER" verify --min-sdk-version 24 --verbose "$FINAL_APK"
+          "$ZIPALIGN" -c -P 16 4 "$FINAL_APK"
+          if [ -n "$AAPT2" ]; then
+            "$AAPT2" dump badging "$FINAL_APK" | head -n 10
+          fi
+          ls -lh "$FINAL_APK"
+
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v7
         with:
-          name: FIREx24-Debug-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: FIREx24-APK
+          path: app/build/outputs/apk/debug/FIREx24-latest.apk
           if-no-files-found: error
           retention-days: 30
