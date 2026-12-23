@@ -1,5 +1,6 @@
 package com.example.ui.screens.admin
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -19,13 +20,16 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.ui.theme.KgRedDeep
 import com.example.ui.theme.KgRedPrimary
 import com.example.ui.theme.KgRedTintBg
@@ -66,22 +70,14 @@ val AdminBackgroundBrush: Brush
 
 @Composable
 fun AdminCoinDot(size: Dp = 16.dp) {
-    Box(
+    Image(
+        painter = painterResource(id = R.drawable.ic_gold_coin),
+        contentDescription = "Coin",
+        contentScale = ContentScale.Fit,
         modifier = Modifier
             .size(size)
             .clip(CircleShape)
-            .background(AdminCoinGold)
-            .border(1.dp, Color(0xFFD97706).copy(alpha = 0.55f), CircleShape),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = "₹",
-            color = Color(0xFF78350F),
-            fontSize = (size.value * 0.58f).sp,
-            fontWeight = FontWeight.Black,
-            lineHeight = (size.value * 0.6f).sp
-        )
-    }
+    )
 }
 
 @Composable

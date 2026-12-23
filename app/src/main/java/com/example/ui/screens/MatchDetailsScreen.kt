@@ -607,23 +607,14 @@ private fun DetailCoinStat(
             horizontalArrangement = Arrangement.Center
         ) {
             if (showCoin) {
-                Box(
+                Image(
+                    painter = painterResource(id = R.drawable.ic_gold_coin),
+                    contentDescription = "Coin",
+                    contentScale = ContentScale.Fit,
                     modifier = Modifier
                         .size(18.dp)
                         .clip(CircleShape)
-                        .background(
-                            Brush.linearGradient(colors = listOf(Color(0xFFFDE047), Color(0xFFF59E0B)))
-                        )
-                        .border(1.dp, Color(0xFFD97706), CircleShape),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.AccountBalance,
-                        contentDescription = null,
-                        tint = Color(0xFF92400E),
-                        modifier = Modifier.size(11.dp)
-                    )
-                }
+                )
                 Spacer(modifier = Modifier.width(5.dp))
             }
             Text(

@@ -64,6 +64,7 @@ fun HomeScreen(
     onOpenYouTube: () -> Unit,
     onOpenNotifications: () -> Unit,
     onOpenRules: () -> Unit,
+    onOpenAnnouncements: () -> Unit = onOpenRules,
     onOpenStatusMatches: (MatchStatus) -> Unit,
     onOpenModeMatches: (String) -> Unit,
     onOpenEsportsCategory: (String) -> Unit,
@@ -115,7 +116,7 @@ fun HomeScreen(
             item {
                 AnnouncementBar(
                     text = activeAnnouncement.text,
-                    onClick = onOpenRules,
+                    onClick = onOpenAnnouncements,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
                 )
             }
@@ -127,6 +128,7 @@ fun HomeScreen(
             item {
                 HeroBannerCarousel(
                     banners = activeBanners,
+                    promoFallbackUrl = state.appConfig.promoBannerLinkUrl.ifBlank { state.appConfig.whatsappChannelUrl },
                     onBannerClick = onOpenTournaments,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)
                 )

@@ -144,36 +144,7 @@ fun AdminRefundsView(state: KhelGalliDataState, vm: KhelGalliViewModel) {
 
 @Composable
 fun AdminMatchHistoryView(state: KhelGalliDataState, vm: KhelGalliViewModel) {
-    val completed = remember(state.tournaments) { state.tournaments.filter { it.status == MatchStatus.COMPLETED } }
-    LazyColumn(
-        modifier = Modifier.fillMaxSize().background(AdminBackgroundBrush),
-        contentPadding = PaddingValues(14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        item { AdminSectionHeader("Match History", "${completed.size} completed tournaments") }
-        if (completed.isEmpty()) {
-            item {
-                AdminWhiteCard {
-                    Text("No completed matches yet. Publish results from Results to move matches here.", color = AdminTextMuted, fontSize = 12.5.sp)
-                }
-            }
-        } else {
-            items(completed, key = { it.id }) { m ->
-                AdminWhiteCard(topAccentColor = AdminMint) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("#${m.matchNumber} ${m.title}", fontWeight = FontWeight.ExtraBold, fontSize = 14.sp, color = AdminTextPrimary)
-                            Text("${m.mode} • ${m.map} • ${m.timeLabel}", fontSize = 11.sp, color = AdminTextMuted)
-                            Text("Prize Pool ₹${m.prizePool} • ${m.results.size} winners recorded", fontSize = 11.5.sp, color = AdminMint, fontWeight = FontWeight.SemiBold)
-                        }
-                        TextButton(onClick = { vm.updateMatchStatus(m.id, MatchStatus.UPCOMING) }) {
-                            Text("Reopen", color = AdminSkyStrip, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
-            }
-        }
-    }
+    AdminMatchHistoryScreen(state = state, vm = vm)
 }
 
 @Composable

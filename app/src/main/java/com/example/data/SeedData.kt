@@ -6,10 +6,10 @@ object SeedData {
     val defaultUser = User(
         id = "user_kg_001",
         username = "KhelPlayer",
-        email = "player@khelgalli.app",
+        email = "player@firex24.app",
         phone = "+91 98765 43210",
-        ign = "KG×STORM",
-        referralCode = "KHEL2026",
+        ign = "FX×STORM",
+        referralCode = "FIREX24",
         wallet = Wallet(deposit = 250.0, winnings = 480.0, bonus = 75.0),
         isKycVerified = true,
         isAdmin = false,
@@ -39,7 +39,7 @@ object SeedData {
             highlight = "WP CHANNEL",
             subtitle = "FOR DAILY UPDATES & REWARDS",
             isPromoWhatsapp = true,
-            badgeText = "KHEL GALLI • 100K FOLLOWERS!"
+            badgeText = "FIREX24 • 100K FOLLOWERS!"
         ),
         BannerItem(
             id = "hero-daily-cup",
@@ -310,8 +310,22 @@ object SeedData {
     )
 
     val announcements = listOf(
-        AnnouncementItem("ann_1", "Withdrawal Complete ✅ In Just 24 Hours 📌", true, "Today"),
-        AnnouncementItem("ann_2", "Daily Free Fire MAX Custom Rooms Open Now!", false, "Yesterday")
+        AnnouncementItem(
+            id = "ann_1",
+            text = "Withdrawal Complete ✅ In Just 24 Hours 📌",
+            isActive = true,
+            updatedLabel = "Today",
+            detailTitle = "Withdrawal Complete ✅ In 24 Hours 📌",
+            detailBody = "Withdrawal Complete ✅ In Just 24 Hours 📌"
+        ),
+        AnnouncementItem(
+            id = "ann_2",
+            text = "Read rules properly before joining any match.",
+            isActive = false,
+            updatedLabel = "Yesterday",
+            detailTitle = "Read rules properly before joining any match.",
+            detailBody = "Please make sure to follow fair-play rules in every room."
+        )
     )
 
     val gameHubs = listOf(

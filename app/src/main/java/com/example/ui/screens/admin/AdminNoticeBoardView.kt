@@ -2,6 +2,7 @@ package com.example.ui.screens.admin
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -14,6 +15,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -28,7 +30,13 @@ import com.example.ui.theme.OutfitFontFamily
 fun AdminNoticeBoardView(state: KhelGalliDataState, vm: KhelGalliViewModel) {
     val activeNotice = state.announcements.firstOrNull { it.isActive }
     var editingId by remember { mutableStateOf<String?>(activeNotice?.id) }
-    var noticeText by remember(activeNotice?.id) { mutableStateOf(activeNotice?.text ?: "") }
+    var smallNoticeText by remember(activeNotice?.id) { mutableStateOf(activeNotice?.text ?: "") }
+    var bigNoticeTitle by remember(activeNotice?.id) {
+        mutableStateOf(activeNotice?.detailTitle?.ifBlank { activeNotice.text } ?: "")
+    }
+    var bigNoticeBody by remember(activeNotice?.id) {
+        mutableStateOf(activeNotice?.detailBody ?: "")
+    }
 
     LazyColumn(
         modifier = Modifier
@@ -40,11 +48,11 @@ fun AdminNoticeBoardView(state: KhelGalliDataState, vm: KhelGalliViewModel) {
         item {
             AdminSectionHeader(
                 title = "Notice Board",
-                subtitle = "Edit the live scrolling notice shown on the Home page"
+                subtitle = "Edit the small Home notice bar and the big Announcements page separately"
             )
         }
 
-        // Live Home Preview + Editor Card
+        // Separate Small Notice + Big Notice editor card
         item {
             AdminWhiteCard(topAccentColor = KgRedPrimary) {
                 Row(
@@ -58,7 +66,7 @@ fun AdminNoticeBoardView(state: KhelGalliDataState, vm: KhelGalliViewModel) {
                         modifier = Modifier.size(22.dp)
                     )
                     Text(
-                        text = if (editingId != null) "Edit Home Notice" else "New Home Notice",
+                        text = if (editingId != null) "Edit Notice" else "New Notice",
                         fontFamily = OutfitFontFamily,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.ExtraBold,
@@ -66,35 +74,111 @@ fun AdminNoticeBoardView(state: KhelGalliDataState, vm: KhelGalliViewModel) {
                     )
                 }
 
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(12.dp))
 
-                OutlinedTextField(
-                    value = noticeText,
-                    onValueChange = { noticeText = it },
-                    label = { Text("Notice Board Message") },
-                    placeholder = { Text("Type the announcement shown on Home...") },
-                    minLines = 2,
-                    maxLines = 4,
-                    colors = adminDarkFieldColors(),
-                    shape = RoundedCornerShape(12.dp),
+                // 1. Small Notice (Top Bar on Home)
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .testTag("admin_notice_input")
-                )
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0xFFF8FAFC))
+                        .border(1.dp, AdminCardBorder, RoundedCornerShape(12.dp))
+                        .padding(12.dp)
+                ) {
+                    Text(
+                        text = "SMALL NOTICE (TOP BAR ON HOME)",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = KgRedPrimary,
+                        letterSpacing = 0.4.sp
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    OutlinedTextField(
+                        value = smallNoticeText,
+                        onValueChange = { smallNoticeText = it },
+                        label = { Text("Short Scrolling Message") },
+                        placeholder = { Text("e.g. Withdrawal Complete ✅ In Just 24 Hours") },
+                        singleLine = false,
+                        minLines = 2,
+                        maxLines = 3,
+                        colors = adminDarkFieldColors(),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("admin_notice_short_input")
+                    )
+                }
 
                 Spacer(modifier = Modifier.height(10.dp))
+
+                // 2. Big Notice (Opened when tapping the Home announcement bar)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0xFFFFF5F5))
+                        .border(1.dp, KgRedPrimary.copy(alpha = 0.3f), RoundedCornerShape(12.dp))
+                        .padding(12.dp)
+                ) {
+                    Text(
+                        text = "BIG NOTICE (ANNOUNCEMENTS PAGE ON CLICK)",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = KgRedPrimary,
+                        letterSpacing = 0.4.sp
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    OutlinedTextField(
+                        value = bigNoticeTitle,
+                        onValueChange = { bigNoticeTitle = it },
+                        label = { Text("Big Notice Headline / Title") },
+                        placeholder = { Text("e.g. Withdrawal Complete ✅ In 24 Hours 📌") },
+                        singleLine = true,
+                        colors = adminDarkFieldColors(),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("admin_notice_detail_title_input")
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = bigNoticeBody,
+                        onValueChange = { bigNoticeBody = it },
+                        label = { Text("Detailed Notice Message") },
+                        placeholder = { Text("Write the full announcement shown after tapping the Home notice bar...") },
+                        minLines = 3,
+                        maxLines = 6,
+                        colors = adminDarkFieldColors(),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("admin_notice_detail_body_input")
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
                         onClick = {
                             val targetId = editingId
                             if (targetId != null) {
-                                vm.updateAnnouncement(targetId, noticeText, setActive = true)
+                                vm.updateAnnouncement(
+                                    id = targetId,
+                                    text = smallNoticeText,
+                                    detailTitle = bigNoticeTitle,
+                                    detailBody = bigNoticeBody,
+                                    setActive = true
+                                )
                             } else {
-                                vm.saveAnnouncement(noticeText)
+                                vm.saveAnnouncement(
+                                    text = smallNoticeText,
+                                    detailTitle = bigNoticeTitle,
+                                    detailBody = bigNoticeBody
+                                )
                             }
                         },
-                        enabled = noticeText.isNotBlank(),
+                        enabled = smallNoticeText.isNotBlank() || bigNoticeTitle.isNotBlank(),
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = KgRedPrimary),
                         modifier = Modifier
@@ -113,7 +197,9 @@ fun AdminNoticeBoardView(state: KhelGalliDataState, vm: KhelGalliViewModel) {
                         OutlinedButton(
                             onClick = {
                                 editingId = null
-                                noticeText = ""
+                                smallNoticeText = ""
+                                bigNoticeTitle = ""
+                                bigNoticeBody = ""
                             },
                             shape = RoundedCornerShape(12.dp),
                             border = BorderStroke(1.dp, AdminCardBorderStrong),
@@ -149,7 +235,7 @@ fun AdminNoticeBoardView(state: KhelGalliDataState, vm: KhelGalliViewModel) {
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         AdminPillBadge(
-                            text = if (ann.isActive) "LIVE ON HOME" else "HIDDEN",
+                            text = if (ann.isActive) "LIVE ON HOME" else "IN LIST",
                             bgColor = if (ann.isActive) AdminGreenAccent.copy(alpha = 0.16f) else AdminFieldBg,
                             textColor = if (ann.isActive) AdminGreenAccent else AdminTextMuted
                         )
@@ -164,15 +250,24 @@ fun AdminNoticeBoardView(state: KhelGalliDataState, vm: KhelGalliViewModel) {
                     }
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = ann.text,
-                        fontSize = 13.5.sp,
-                        fontWeight = FontWeight.SemiBold,
+                        text = "Small: ${ann.text}",
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Bold,
                         color = AdminTextPrimary
                     )
+                    if (ann.detailTitle.isNotBlank() || ann.detailBody.isNotBlank()) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Big: ${ann.detailTitle.ifBlank { ann.text }}" +
+                                if (ann.detailBody.isNotBlank()) " — ${ann.detailBody}" else "",
+                            fontSize = 11.5.sp,
+                            color = AdminTextMuted
+                        )
+                    }
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = "Updated: ${ann.updatedLabel}",
-                        fontSize = 11.sp,
+                        fontSize = 10.5.sp,
                         color = AdminTextMuted
                     )
                     Spacer(modifier = Modifier.height(10.dp))
@@ -180,7 +275,9 @@ fun AdminNoticeBoardView(state: KhelGalliDataState, vm: KhelGalliViewModel) {
                         OutlinedButton(
                             onClick = {
                                 editingId = ann.id
-                                noticeText = ann.text
+                                smallNoticeText = ann.text
+                                bigNoticeTitle = ann.detailTitle.ifBlank { ann.text }
+                                bigNoticeBody = ann.detailBody
                             },
                             shape = RoundedCornerShape(10.dp),
                             border = BorderStroke(1.dp, AdminBlue.copy(alpha = 0.6f)),
@@ -206,7 +303,9 @@ fun AdminNoticeBoardView(state: KhelGalliDataState, vm: KhelGalliViewModel) {
                         IconButton(onClick = {
                             if (editingId == ann.id) {
                                 editingId = null
-                                noticeText = ""
+                                smallNoticeText = ""
+                                bigNoticeTitle = ""
+                                bigNoticeBody = ""
                             }
                             vm.deleteAnnouncement(ann.id)
                         }) {

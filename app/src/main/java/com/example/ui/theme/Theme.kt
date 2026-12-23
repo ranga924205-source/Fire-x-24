@@ -45,11 +45,11 @@ fun KhelGalliTheme(
     content: @Composable () -> Unit
 ) {
     val currentDensity = LocalDensity.current
-    val boostedDensity = Density(
+    val refinedDensity = Density(
         density = currentDensity.density,
-        fontScale = (currentDensity.fontScale * 1.07f).coerceAtMost(1.35f)
+        fontScale = (currentDensity.fontScale * 1.00f).coerceAtMost(1.30f)
     )
-    CompositionLocalProvider(LocalDensity provides boostedDensity) {
+    CompositionLocalProvider(LocalDensity provides refinedDensity) {
         MaterialTheme(
             colorScheme = KhelGalliDarkColorScheme,
             typography = KhelGalliTypography,

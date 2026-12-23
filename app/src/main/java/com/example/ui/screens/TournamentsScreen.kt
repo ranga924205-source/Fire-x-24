@@ -461,24 +461,16 @@ private fun ScreenshotMatchCard(
                             )
                         }
                         Spacer(modifier = Modifier.width(4.dp))
-                        // Mini KG logo mark at top-right of banner
-                        Box(
+                        // Mini App logo mark at top-right of banner
+                        Image(
+                            painter = painterResource(id = R.drawable.app_icon_foreground_1797776528670),
+                            contentDescription = "FireX24 logo",
+                            contentScale = ContentScale.Crop,
                             modifier = Modifier
                                 .size(30.dp)
                                 .clip(CircleShape)
-                                .background(Color.Black)
-                                .border(1.5.dp, KgRedBright, CircleShape),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = "KG",
-                                color = KgWhite,
-                                fontFamily = OutfitFontFamily,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                fontStyle = FontStyle.Italic
-                            )
-                        }
+                                .border(1.5.dp, KgRedBright, CircleShape)
+                        )
                     }
 
                     // Red-bordered Compact Rules List inside Banner
@@ -787,23 +779,12 @@ private fun TextStatColumn(
 
 @Composable
 private fun MiniGoldCoinIcon() {
-    Box(
+    Image(
+        painter = painterResource(id = R.drawable.ic_gold_coin),
+        contentDescription = "Coin",
+        contentScale = ContentScale.Fit,
         modifier = Modifier
             .size(18.dp)
             .clip(CircleShape)
-            .background(
-                Brush.linearGradient(
-                    colors = listOf(Color(0xFFFDE047), Color(0xFFF59E0B))
-                )
-            )
-            .border(1.dp, Color(0xFFD97706), CircleShape),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(
-            imageVector = Icons.Rounded.AccountBalance,
-            contentDescription = null,
-            tint = Color(0xFF92400E),
-            modifier = Modifier.size(11.dp)
-        )
-    }
+    )
 }

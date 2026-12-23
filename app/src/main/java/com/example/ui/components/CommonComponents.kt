@@ -94,37 +94,19 @@ fun HomeHeader(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // Circular Dark Red Emblem Badge
-        Box(
+        // Circular App Logo Photo (replacing KG text badge)
+        Image(
+            painter = painterResource(id = R.drawable.app_icon_foreground_1797776528670),
+            contentDescription = "FireX24 logo",
+            contentScale = ContentScale.Crop,
             modifier = Modifier
                 .minimumInteractiveComponentSize()
                 .size(44.dp)
                 .clip(CircleShape)
-                .background(KgNavBlack)
                 .border(2.dp, KgRedPrimary, CircleShape)
                 .clickable(onClick = onProfileClick)
-                .testTag("home_avatar_button"),
-            contentAlignment = Alignment.Center
-        ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    text = "KG",
-                    color = KgWhite,
-                    fontFamily = OutfitFontFamily,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    fontStyle = FontStyle.Italic,
-                    lineHeight = 14.sp
-                )
-                Box(
-                    modifier = Modifier
-                        .width(18.dp)
-                        .height(2.dp)
-                        .clip(CircleShape)
-                        .background(KgRedBright)
-                )
-            }
-        }
+                .testTag("home_avatar_button")
+        )
 
         // Username + Red Brand Subtitle
         Column(
@@ -143,7 +125,7 @@ fun HomeHeader(
                 lineHeight = 20.sp
             )
             Text(
-                text = "Khel Galli",
+                text = "FireX24",
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
                 color = KgRedPrimary,
@@ -1164,7 +1146,11 @@ fun NotificationsDialog(
 }
 
 @Composable
-fun SupportDialog(onDismiss: () -> Unit) {
+fun SupportDialog(
+    appConfig: com.example.model.AppConfig = com.example.model.AppConfig(),
+    onOpenLink: (String) -> Unit = {},
+    onDismiss: () -> Unit
+) {
     Dialog(onDismissRequest = onDismiss) {
         Surface(
             shape = RoundedCornerShape(28.dp),
@@ -1177,16 +1163,43 @@ fun SupportDialog(onDismiss: () -> Unit) {
                 Text("24×7 SUPPORT", style = MaterialTheme.typography.titleMedium, fontStyle = FontStyle.Italic, color = KgWhite)
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    "Reach the Khel Galli team for room disputes, payout queries, or account recovery.",
+                    "Reach the FireX24 team for room disputes, payout queries, or account recovery.",
                     style = MaterialTheme.typography.bodySmall,
                     color = KgTextMuted
                 )
                 Spacer(modifier = Modifier.height(14.dp))
-                SupportContactRow("WhatsApp Support", "Available 10 AM – 11 PM IST", KgWhatsapp)
+                SupportContactRow(
+                    title = "WhatsApp Support",
+                    subtitle = appConfig.supportWhatsapp.ifBlank { "Available 10 AM – 11 PM IST" },
+                    tint = KgWhatsapp,
+                    onClick = {
+                        val wa = appConfig.whatsappChatUrl.ifBlank { appConfig.whatsappChannelUrl }
+                        if (wa.isNotBlank()) onOpenLink(wa)
+                    }
+                )
                 Spacer(modifier = Modifier.height(8.dp))
-                SupportContactRow("Telegram Channel", "@KhelGalliOfficial", KgBlue)
+                SupportContactRow(
+                    title = "Telegram Channel",
+                    subtitle = appConfig.supportTelegram.ifBlank { "@firex24_support" },
+                    tint = KgBlue,
+                    onClick = {
+                        val tg = appConfig.supportUrl.ifBlank {
+                            val h = appConfig.supportTelegram.trim().removePrefix("@")
+                            if (h.isNotBlank()) "https://t.me/$h" else ""
+                        }
+                        if (tg.isNotBlank()) onOpenLink(tg)
+                    }
+                )
                 Spacer(modifier = Modifier.height(8.dp))
-                SupportContactRow("Email Desk", "support@khelgalli.app", KgPurpleSoft)
+                SupportContactRow(
+                    title = "Email Desk",
+                    subtitle = appConfig.supportEmail.ifBlank { "support@firex24.app" },
+                    tint = KgPurpleSoft,
+                    onClick = {
+                        val email = appConfig.supportEmail.trim()
+                        if (email.isNotBlank()) onOpenLink("mailto:$email")
+                    }
+                )
                 Spacer(modifier = Modifier.height(16.dp))
                 Button(
                     onClick = onDismiss,
@@ -1202,13 +1215,19 @@ fun SupportDialog(onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun SupportContactRow(title: String, subtitle: String, tint: Color) {
+private fun SupportContactRow(
+    title: String,
+    subtitle: String,
+    tint: Color,
+    onClick: () -> Unit = {}
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
             .background(KgSurfaceCard)
             .border(1.dp, KgBorderLight, RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
             .padding(14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -1357,4 +1376,218 @@ fun KhelGalliRefreshBox(
         }
     }
 }
+
+@Composable
+fun AnnouncementsDialog(
+    announcements: List<com.example.model.AnnouncementItem>,
+    onDismiss: () -> Unit
+) {
+    val activeNotice = announcements.firstOrNull { it.isActive } ?: announcements.firstOrNull()
+    val otherNotices = announcements.filter { activeNotice == null || it.id != activeNotice.id }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = Color(0xFFFFFFFF)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+            ) {
+                // Clean white top app bar with back arrow and bold "Announcements" title
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(58.dp)
+                        .padding(horizontal = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.testTag("announcements_back_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "Back",
+                            tint = Color(0xFF111827)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Announcements",
+                        fontFamily = OutfitFontFamily,
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF111827)
+                    )
+                }
+
+                HorizontalDivider(color = Color(0xFFF1F5F9), thickness = 1.dp)
+
+                LazyColumn(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .background(Color(0xFFFFFFFF)),
+                    contentPadding = PaddingValues(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    if (activeNotice == null) {
+                        item {
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = Color(0xFFF8FAFC),
+                                border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(24.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Campaign,
+                                        contentDescription = null,
+                                        tint = KgRedPrimary,
+                                        modifier = Modifier.size(36.dp)
+                                    )
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    Text(
+                                        text = "No announcements yet",
+                                        fontFamily = OutfitFontFamily,
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = Color(0xFF334155)
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        // Highlighted primary big notice card (soft blush-crimson fill + border)
+                        item {
+                            val titleText = activeNotice.detailTitle.ifBlank { activeNotice.text }
+                            val bodyText = activeNotice.detailBody.ifBlank { activeNotice.text }
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = Color(0xFFFFF1F2),
+                                border = BorderStroke(1.dp, Color(0xFFFECDD3)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("announcements_primary_card")
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(36.dp)
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(KgRedPrimary.copy(alpha = 0.14f)),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Campaign,
+                                                contentDescription = null,
+                                                tint = KgRedPrimary,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
+                                        Text(
+                                            text = titleText,
+                                            fontFamily = OutfitFontFamily,
+                                            fontSize = 16.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color(0xFF0F172A),
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                    Text(
+                                        text = bodyText,
+                                        fontFamily = OutfitFontFamily,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Normal,
+                                        lineHeight = 21.sp,
+                                        color = Color(0xFF334155)
+                                    )
+                                }
+                            }
+                        }
+
+                        if (otherNotices.isNotEmpty()) {
+                            item {
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(
+                                    text = "Previous Notices",
+                                    fontFamily = OutfitFontFamily,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFF64748B),
+                                    modifier = Modifier.padding(horizontal = 2.dp)
+                                )
+                            }
+                            items(otherNotices, key = { it.id }) { notice ->
+                                val titleText = notice.detailTitle.ifBlank { notice.text }
+                                val bodyText = notice.detailBody.ifBlank { notice.text }
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = Color(0xFFF8FAFC),
+                                    border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(14.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Campaign,
+                                                contentDescription = null,
+                                                tint = Color(0xFF64748B),
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Text(
+                                                text = titleText,
+                                                fontFamily = OutfitFontFamily,
+                                                fontSize = 14.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = Color(0xFF0F172A),
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                        }
+                                        if (bodyText != titleText) {
+                                            Text(
+                                                text = bodyText,
+                                                fontFamily = OutfitFontFamily,
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.Normal,
+                                                lineHeight = 19.sp,
+                                                color = Color(0xFF475569)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 

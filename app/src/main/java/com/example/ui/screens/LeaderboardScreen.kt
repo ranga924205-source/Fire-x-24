@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -22,11 +23,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.data.KhelGalliDataState
 import com.example.model.LeaderboardEntry
 import com.example.ui.components.HomeHeader
@@ -339,23 +343,12 @@ private fun RankListRow(
 
 @Composable
 private fun RankGoldCoin(size: Dp) {
-    Box(
+    Image(
+        painter = painterResource(id = R.drawable.ic_gold_coin),
+        contentDescription = "Coins",
+        contentScale = ContentScale.Fit,
         modifier = Modifier
             .size(size)
             .clip(CircleShape)
-            .background(
-                Brush.linearGradient(
-                    colors = listOf(Color(0xFFFFE566), Color(0xFFF5B700), Color(0xFFD98A00))
-                )
-            )
-            .border(1.dp, Color(0xFFFFF2A6), CircleShape),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(
-            imageVector = Icons.Rounded.AccountBalance,
-            contentDescription = null,
-            tint = Color(0xFF92400E),
-            modifier = Modifier.size(size * 0.54f)
-        )
-    }
+    )
 }

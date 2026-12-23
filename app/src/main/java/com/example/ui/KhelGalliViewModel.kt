@@ -19,6 +19,7 @@ import kotlinx.coroutines.launch
 
 data class ModalUiState(
     val showNotifications: Boolean = false,
+    val showAnnouncements: Boolean = false,
     val showSupport: Boolean = false,
     val rulesMatch: Tournament? = null,
     val showGeneralRules: Boolean = false,
@@ -63,7 +64,7 @@ class KhelGalliViewModel(application: Application) : AndroidViewModel(applicatio
         if (_isRefreshing.value) return
         viewModelScope.launch {
             _isRefreshing.value = true
-            delay(1150)
+            delay(380)
             repository.refreshData()
             _isRefreshing.value = false
         }
@@ -104,6 +105,8 @@ class KhelGalliViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun closeNotifications() = _modals.update { it.copy(showNotifications = false) }
+    fun openAnnouncements() = _modals.update { it.copy(showAnnouncements = true) }
+    fun closeAnnouncements() = _modals.update { it.copy(showAnnouncements = false) }
     fun openSupport() = _modals.update { it.copy(showSupport = true) }
     fun closeSupport() = _modals.update { it.copy(showSupport = false) }
     fun openRules(match: Tournament? = null) = _modals.update {
@@ -457,6 +460,10 @@ class KhelGalliViewModel(application: Application) : AndroidViewModel(applicatio
         repository.updateAppConfig(config)
         showToast("Settings saved")
     }
+    fun updateAllAppLinks(config: AppConfig, bannerLinks: Map<String, String>) {
+        repository.updateAllAppLinks(config, bannerLinks)
+        showToast("All app links saved")
+    }
 
     // ---- Extended Admin Console Wrappers ----
     fun updateNoteReviewStatus(id: String, status: String) {
@@ -540,12 +547,20 @@ class KhelGalliViewModel(application: Application) : AndroidViewModel(applicatio
         repository.toggleStaffMember(id)
         showToast("Staff status updated")
     }
-    fun saveAnnouncement(text: String) {
-        repository.saveAnnouncement(text)
+    fun adjustStaffWallet(staffId: String, amount: Double, isAddMoney: Boolean, note: String) {
+        repository.adjustStaffWallet(staffId, amount, isAddMoney, note)
+        showToast(if (isAddMoney) "Money added to staff wallet" else "Due deducted from staff wallet")
+    }
+    fun setStaffCommissionRate(staffId: String, category: String, perKill: Double, perMatch: Double) {
+        repository.setStaffCommissionRate(staffId, category, perKill, perMatch)
+        showToast("Commission rate saved")
+    }
+    fun saveAnnouncement(text: String, detailTitle: String = "", detailBody: String = "") {
+        repository.saveAnnouncement(text, detailTitle, detailBody)
         showToast("Notice board updated on Home!")
     }
-    fun updateAnnouncement(id: String, text: String, setActive: Boolean = true) {
-        repository.updateAnnouncement(id, text, setActive)
+    fun updateAnnouncement(id: String, text: String, detailTitle: String = "", detailBody: String = "", setActive: Boolean = true) {
+        repository.updateAnnouncement(id, text, detailTitle, detailBody, setActive)
         showToast("Notice saved & live on Home!")
     }
     fun setActiveAnnouncement(id: String) {
@@ -703,6 +718,22 @@ class KhelGalliViewModel(application: Application) : AndroidViewModel(applicatio
                 totalCredited > 0 -> "Result saved! ₹$totalCredited prize distributed"
                 else -> "Match result saved & marked Completed!"
             }
+        )
+    }
+
+    fun reopenMatch(matchId: String) {
+        val reclaimed = repository.reopenMatch(matchId)
+        showToast(
+            if (reclaimed > 0) "Match reopened & ₹$reclaimed prizes reclaimed!"
+            else "Match reopened to Upcoming!"
+        )
+    }
+
+    fun removeAllMatchRewards(matchId: String) {
+        val reclaimed = repository.removeAllMatchRewards(matchId)
+        showToast(
+            if (reclaimed > 0) "Removed all rewards! ₹$reclaimed reclaimed from players."
+            else "All reward entries cleared!"
         )
     }
 }

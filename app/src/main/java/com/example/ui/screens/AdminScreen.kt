@@ -153,6 +153,7 @@ fun AdminScreen(
                 "Categories" -> "Manage Game Categories"
                 "Sliders" -> "Manage Sliders & Promotions"
                 "Results" -> "View & Manage Match"
+                "Deposit Settings" -> "App Settings"
                 else -> activeSection
             }
             AdminSubScreenTopBar(
@@ -184,6 +185,7 @@ fun AdminScreen(
 
                 // === Main Management ===
                 "Notice Board" -> AdminNoticeBoardView(state, vm)
+                "App Links" -> AdminAppLinksView(state, vm)
                 "Note Reviews" -> AdminNoteReviewsView(scopedState, vm)
                 "Refunds" -> AdminRefundsView(scopedState, vm)
                 "Users" -> AdminUsersView(state, vm, onlyAdmins = false)
@@ -209,7 +211,7 @@ fun AdminScreen(
                 "Manage Staff" -> if (isOwnerAdmin) AdminStaffView(state, vm) else AdminDashboardView(scopedState, { vm.refresh() }, allowedSectionIds) { activeSection = it }
                 "Play 1v1 Disputes" -> AdminDisputesView(state, vm)
                 "AI Admin Assistant" -> AdminOperationsDigestView(scopedState, onNavigate = { activeSection = it })
-                "Staff Activity" -> if (isOwnerAdmin) AdminStaffActivityView(state) else AdminDashboardView(scopedState, { vm.refresh() }, allowedSectionIds) { activeSection = it }
+                "Staff Activity" -> if (isOwnerAdmin) AdminStaffActivityView(state, vm) else AdminDashboardView(scopedState, { vm.refresh() }, allowedSectionIds) { activeSection = it }
                 "Staff Withdrawals" -> if (isOwnerAdmin) AdminStaffWithdrawalsView(state, vm) else AdminDashboardView(scopedState, { vm.refresh() }, allowedSectionIds) { activeSection = it }
                 "Staff Commissions" -> if (isOwnerAdmin) AdminStaffCommissionsView(state, vm) else AdminDashboardView(scopedState, { vm.refresh() }, allowedSectionIds) { activeSection = it }
                 "Payment Gateways" -> AdminPaymentMethodsView(state, vm, title = "Payment Gateways", filterCategory = "Gateway")

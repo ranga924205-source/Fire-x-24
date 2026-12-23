@@ -56,6 +56,29 @@ data class EarnTaskItem(
     val isActive: Boolean = true
 )
 
+data class StaffCommissionRate(
+    val category: String,
+    val perKill: Double = 0.0,
+    val perMatch: Double = 0.0
+)
+
+fun defaultStaffCommissionRates(): List<StaffCommissionRate> = listOf(
+    StaffCommissionRate("CLASH SQUAD", 0.0, 3.0),
+    StaffCommissionRate("CS 2VS2", 0.0, 3.0),
+    StaffCommissionRate("DEFAULT", 0.0, 3.0),
+    StaffCommissionRate("LONE WOLF 1V1", 0.0, 3.0)
+)
+
+data class StaffWalletTx(
+    val id: String,
+    val staffId: String,
+    val title: String,
+    val amount: Double,
+    val isCredit: Boolean,
+    val note: String = "",
+    val timestamp: String = "Just now"
+)
+
 data class StaffMember(
     val id: String,
     val name: String,
@@ -65,7 +88,11 @@ data class StaffMember(
     val totalEarned: Int = 0,
     val isActive: Boolean = true,
     val permissions: Set<String> = emptySet(),
-    val allowedCategories: Set<String> = emptySet()
+    val allowedCategories: Set<String> = emptySet(),
+    val walletBalance: Double = 0.0,
+    val totalWithdrawn: Double = 0.0,
+    val dueAmount: Double = 0.0,
+    val categoryRates: List<StaffCommissionRate> = defaultStaffCommissionRates()
 )
 
 data class AdminPermissionOption(
@@ -94,6 +121,7 @@ val ADMIN_SECTION_PERMISSIONS: List<AdminPermissionOption> = listOf(
     AdminPermissionOption("game_categories", "Game Categories", "Categories"),
     AdminPermissionOption("home_modes", "Home Modes", "Home Modes"),
     AdminPermissionOption("deposit_settings", "Deposit Settings", "Deposit Settings"),
+    AdminPermissionOption("app_links", "App Links", "App Links"),
     AdminPermissionOption("referral_config", "Referral Config", "Referral Config"),
     AdminPermissionOption("support_tickets", "Support Tickets", "Support"),
     AdminPermissionOption("disputes_1v1", "Play 1v1 Disputes", "Play 1v1 Disputes"),
@@ -141,7 +169,7 @@ data class AdminSettingsExtra(
     val minDeposit: Int = 10,
     val maxDeposit: Int = 50000,
     val depositBonusPercent: Int = 5,
-    val famPayUpiId: String = "khelgalli@fam",
+    val famPayUpiId: String = "firex24@fam",
     val famPayEnabled: Boolean = true,
     val famPayAutoVerify: Boolean = false,
     val referralPercent: Int = 5,

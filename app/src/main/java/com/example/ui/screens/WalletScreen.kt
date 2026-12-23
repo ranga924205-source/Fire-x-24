@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -20,13 +21,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import com.example.R
 import com.example.data.KhelGalliDataState
 import com.example.model.TransactionStatus
 import com.example.model.TransactionType
@@ -354,33 +358,14 @@ fun WalletScreen(
 
 @Composable
 private fun GoldTempleCoinIcon(size: Dp) {
-    Box(
+    Image(
+        painter = painterResource(id = R.drawable.ic_gold_coin),
+        contentDescription = "Coins",
+        contentScale = ContentScale.Fit,
         modifier = Modifier
             .size(size)
             .clip(CircleShape)
-            .background(
-                Brush.linearGradient(
-                    colors = listOf(Color(0xFFFFE566), Color(0xFFF5B700), Color(0xFFD98A00))
-                )
-            )
-            .border(1.5.dp, Color(0xFFFFF2A6), CircleShape),
-        contentAlignment = Alignment.Center
-    ) {
-        Box(
-            modifier = Modifier
-                .size(size * 0.78f)
-                .clip(CircleShape)
-                .border(1.dp, Color(0xFFB45309).copy(alpha = 0.55f), CircleShape),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.AccountBalance,
-                contentDescription = "Coins",
-                tint = Color(0xFF92400E),
-                modifier = Modifier.size(size * 0.46f)
-            )
-        }
-    }
+    )
 }
 
 @Composable

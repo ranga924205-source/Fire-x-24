@@ -44,7 +44,7 @@ fun rememberShimmerBrush(widthPx: Float): Brush {
         initialValue = -1.1f,
         targetValue = 1.9f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1250, easing = LinearEasing),
+            animation = tween(durationMillis = 800, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
         label = "smooth_shimmer_progress"

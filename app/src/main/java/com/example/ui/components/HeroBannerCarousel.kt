@@ -43,6 +43,7 @@ import kotlinx.coroutines.delay
 @Composable
 fun HeroBannerCarousel(
     banners: List<BannerItem>,
+    promoFallbackUrl: String = "",
     onBannerClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -77,7 +78,11 @@ fun HeroBannerCarousel(
     ) { page ->
         val banner = sortedBanners.getOrNull(page)
         val clickHandler: () -> Unit = {
-            val link = banner?.linkUrl?.trim().orEmpty()
+            val rawLink = banner?.linkUrl?.trim().orEmpty()
+                .ifBlank { if (banner?.isPromoWhatsapp == true) promoFallbackUrl.trim() else "" }
+            val link = if (rawLink.isNotBlank() && !rawLink.startsWith("http://") && !rawLink.startsWith("https://")) {
+                "https://$rawLink"
+            } else rawLink
             if (link.startsWith("https://") || link.startsWith("http://")) {
                 try {
                     context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link)))

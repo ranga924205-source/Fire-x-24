@@ -112,7 +112,8 @@ data class Tournament(
     val resultNote: String = "",
     val customRules: List<String> = emptyList(),
     val players: List<PlayerSlot> = emptyList(),
-    val results: List<MatchResultRow> = emptyList()
+    val results: List<MatchResultRow> = emptyList(),
+    val isReopened: Boolean = false
 ) {
     val playersCount: Int get() = players.size
     val displayedPlayersCount: Int get() = (players.size + fakeJoinedCount).coerceAtMost(maxPlayers)
@@ -224,7 +225,9 @@ data class AnnouncementItem(
     val id: String,
     val text: String,
     val isActive: Boolean = true,
-    val updatedLabel: String = "Just now"
+    val updatedLabel: String = "Just now",
+    val detailTitle: String = "",
+    val detailBody: String = ""
 )
 
 data class GameHubItem(
@@ -265,19 +268,37 @@ data class SupportTicket(
 )
 
 data class AppConfig(
-    val appName: String = "Khel Galli",
-    val latestVersion: String = "2.4.0",
+    val appName: String = "FIREx24",
+    val latestVersion: String = "1.1",
     val updateMessage: String = "New Clash Squad rooms, faster withdrawals & smooth UI refresh!",
     val forceUpdate: Boolean = false,
     val maintenanceMode: Boolean = false,
     val minWithdrawal: Int = 50,
+    val newUserBonus: Int = 0,
     val referralBonus: Int = 25,
+    val marqueeText: String = "",
+    val apkUrl: String = "",
     val supportWhatsapp: String = "+91 98765 43210",
-    val supportTelegram: String = "@khelgalli_support",
-    val supportEmail: String = "support@khelgalli.app",
+    val supportTelegram: String = "@firex24_support",
+    val supportEmail: String = "support@firex24.app",
     val supportPhone: String = "+91 98765 43210",
-    val instagramUrl: String = "https://instagram.com/khelgalli.official",
-    val youtubeUrl: String = "https://youtube.com/@khelgalli",
-    val websiteUrl: String = "https://khelgalli.app"
+    val supportUrl: String = "https://t.me/firex24_support",
+    val aiFallbackSupportUrl: String = "",
+    val whatsappChatUrl: String = "",
+    val whatsappGroupUrl: String = "",
+    val whatsappChannelUrl: String = "",
+    val instagramUrl: String = "https://instagram.com/firex24.official",
+    val youtubeUrl: String = "https://youtube.com/@firex24",
+    val tutorialVideoUrl: String = "",
+    val freeTaskVideoUrl: String = "",
+    val loginBgUrl: String = "",
+    val homeBgUrl: String = "",
+    val promoBannerImageUrl: String = "",
+    val promoBannerLinkUrl: String = "https://whatsapp.com/channel/0029Vb7qA",
+    val tournamentsBgUrl: String = "",
+    val aboutUsText: String = "Welcome to FireX24 — your competitive esports tournament arena.\n\nCompete in Solo, Duo, and Squad Free Fire matches, track live contests, view verified match results, and climb the leaderboard.\n\nVersion: 1.1\nSupport: Available 24×7 via our Help & Support desk.",
+    val privacyPolicyText: String = "FireX24 respects your privacy and keeps your account information secure.\n\n1. Account Data: Your name, username, phone number, and email are used only to manage your tournament profile and match participation.\n\n2. Security: Passwords are stored securely using salted encryption and are never shared with third parties.\n\n3. Fair Play: Gameplay recordings or Room IDs may be reviewed to maintain fair tournament competition.\n\n4. Support: If you have questions about your data, contact us anytime through 24×7 Support.",
+    val termsText: String = "By creating a FireX24 account, you agree to play fairly using only official mobile game clients. Hacks, emulators, teaming, or multiple accounts in the same match will lead to permanent suspension and forfeiture of winnings. Match prizes are credited to your in-app wallet after result verification.",
+    val websiteUrl: String = "https://firex24.app"
 )
 

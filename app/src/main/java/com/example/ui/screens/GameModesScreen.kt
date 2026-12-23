@@ -3,6 +3,7 @@ package com.example.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -39,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import com.example.R
 import com.example.data.KhelGalliDataState
 import com.example.model.MatchStatus
 import com.example.ui.components.artworkResFor
@@ -211,20 +213,17 @@ private fun ScreenshotStyleModeCard(
                                 )
                             )
                     )
-                    // Top-left subtle KG mark
-                    Text(
-                        text = "KG",
-                        color = KgWhite.copy(alpha = 0.92f),
-                        fontFamily = OutfitFontFamily,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        fontStyle = FontStyle.Italic,
-                        style = TextStyle(
-                            shadow = Shadow(color = KgRedPrimary, offset = Offset(0f, 1f), blurRadius = 4f)
-                        ),
+                    // Top-left app logo mark
+                    Image(
+                        painter = painterResource(id = R.drawable.app_icon_foreground_1797776528670),
+                        contentDescription = "FireX24 logo",
+                        contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .align(Alignment.TopStart)
                             .padding(6.dp)
+                            .size(22.dp)
+                            .clip(CircleShape)
+                            .border(1.dp, KgRedBright.copy(alpha = 0.85f), CircleShape)
                     )
                     // Bottom bold italic overlay title on default artwork
                     Text(

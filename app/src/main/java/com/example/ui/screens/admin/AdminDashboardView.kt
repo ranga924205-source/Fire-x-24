@@ -40,6 +40,7 @@ fun AdminDashboardView(
 
     val mainManagementTiles = listOf(
         DashboardTileSpec("Notice Board", "Notice Board", Icons.Rounded.Campaign, Color(0xFFEA580C)),
+        DashboardTileSpec("App Links", "App Links", Icons.Rounded.Link, Color(0xFF0EA5E9)),
         DashboardTileSpec("Note Reviews", "Note Reviews", Icons.Rounded.Checklist, Color(0xFFEAB308), pendingNotes),
         DashboardTileSpec("Refunds", "Refunds", Icons.Rounded.Replay, Color(0xFFF59E0B), pendingRefunds),
         DashboardTileSpec("Users", "Users", Icons.Rounded.Groups, Color(0xFF3B82F6)),

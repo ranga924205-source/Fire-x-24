@@ -22,6 +22,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -79,6 +80,21 @@ fun KhelGalliApp(vm: KhelGalliViewModel = viewModel()) {
     val isRefreshing by vm.isRefreshing.collectAsStateWithLifecycle()
     val current = backStack.last()
     val snackbarHostState = remember { SnackbarHostState() }
+    val uriHandler = LocalUriHandler.current
+
+    fun openExternalLink(raw: String, fallbackMsg: String) {
+        val clean = raw.trim()
+        if (clean.isEmpty()) {
+            vm.showToast(fallbackMsg)
+            return
+        }
+        val normalized = if (clean.startsWith("http://") || clean.startsWith("https://")) clean else "https://$clean"
+        try {
+            uriHandler.openUri(normalized)
+        } catch (_: Exception) {
+            vm.showToast(fallbackMsg)
+        }
+    }
 
     LaunchedEffect(modals.toastMessage) {
         val msg = modals.toastMessage
@@ -147,11 +163,24 @@ fun KhelGalliApp(vm: KhelGalliViewModel = viewModel()) {
                         onOpenProfile = { vm.navigate(Page.PROFILE) },
                         onOpenWallet = { vm.navigate(Page.WALLET) },
                         onOpenAddMoney = { vm.navigate(Page.ADD_MONEY) },
-                        onOpenSupport = { vm.openSupport() },
-                        onOpenInstagram = { vm.showToast("Join FIREx24 official WhatsApp channel!") },
-                        onOpenYouTube = { vm.showToast("Subscribe to Khel Galli on YouTube") },
+                        onOpenSupport = {
+                            val supportLink = state.appConfig.supportUrl.trim()
+                            if (supportLink.isNotEmpty()) {
+                                openExternalLink(supportLink, "Opening Support...")
+                            } else {
+                                vm.openSupport()
+                            }
+                        },
+                        onOpenInstagram = {
+                            val waLink = state.appConfig.whatsappChatUrl.ifBlank { state.appConfig.whatsappChannelUrl }
+                            openExternalLink(waLink, "Set your WhatsApp link in Admin → App Links!")
+                        },
+                        onOpenYouTube = {
+                            openExternalLink(state.appConfig.youtubeUrl, "Set your YouTube link in Admin → App Links!")
+                        },
                         onOpenNotifications = { vm.openNotifications() },
                         onOpenRules = { vm.openRules(null) },
+                        onOpenAnnouncements = { vm.openAnnouncements() },
                         onOpenStatusMatches = { status ->
                             vm.navigate(Page.TOURNAMENTS, statusFilter = status)
                         },
@@ -344,8 +373,18 @@ fun KhelGalliApp(vm: KhelGalliViewModel = viewModel()) {
             onDismiss = { vm.closeNotifications() }
         )
     }
+    if (modals.showAnnouncements) {
+        AnnouncementsDialog(
+            announcements = state.announcements,
+            onDismiss = { vm.closeAnnouncements() }
+        )
+    }
     if (modals.showSupport) {
-        SupportDialog(onDismiss = { vm.closeSupport() })
+        SupportDialog(
+            appConfig = state.appConfig,
+            onOpenLink = { url -> openExternalLink(url, "Set this link in Admin → App Links!") },
+            onDismiss = { vm.closeSupport() }
+        )
     }
     if (modals.showGeneralRules || modals.rulesMatch != null) {
         val targetMatch = modals.rulesMatch
@@ -353,7 +392,7 @@ fun KhelGalliApp(vm: KhelGalliViewModel = viewModel()) {
             targetMatch != null && it.title.equals(targetMatch.section, ignoreCase = true)
         } ?: state.ruleSections.first()
         RulesDialog(
-            title = targetMatch?.title ?: "Khel Galli Fair Play Rules",
+            title = targetMatch?.title ?: "FireX24 Fair Play Rules",
             rules = section.rules,
             onDismiss = { vm.closeRules() },
             onAction = targetMatch?.takeIf { m ->

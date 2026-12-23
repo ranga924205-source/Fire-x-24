@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -20,11 +21,14 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.data.KhelGalliDataState
 import com.example.ui.components.HomeHeader
 import com.example.ui.theme.*
@@ -91,37 +95,19 @@ fun ProfileScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    // Circular Dark/Red Emblem Avatar
-                    Box(
+                    // Circular App Logo Photo (replacing KG text emblem)
+                    Image(
+                        painter = painterResource(id = R.drawable.app_icon_foreground_1797776528670),
+                        contentDescription = "FireX24 logo",
+                        contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .size(88.dp)
                             .clip(CircleShape)
                             .background(KgWhite)
                             .padding(3.dp)
                             .clip(CircleShape)
-                            .background(KgNavBlack)
-                            .border(2.dp, KgRedBright, CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(
-                                text = "KG",
-                                color = KgWhite,
-                                fontFamily = OutfitFontFamily,
-                                fontWeight = FontWeight.ExtraBold,
-                                fontStyle = FontStyle.Italic,
-                                fontSize = 26.sp,
-                                lineHeight = 26.sp
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .width(28.dp)
-                                    .height(3.dp)
-                                    .clip(CircleShape)
-                                    .background(KgRedBright)
-                            )
-                        }
-                    }
+                            .border(2.dp, KgRedBright, CircleShape)
+                    )
 
                     Spacer(modifier = Modifier.height(12.dp))
 
@@ -211,11 +197,9 @@ fun ProfileScreen(
     if (showPrivacyDialog) {
         ProfileInfoDialog(
             title = "Privacy Policy",
-            body = "FIREx24 respects your privacy and keeps your account information secure.\n\n" +
-                "1. Account Data: Your name, username, phone number, and email are used only to manage your tournament profile and match participation.\n\n" +
-                "2. Security: Passwords are stored securely using salted encryption and are never shared with third parties.\n\n" +
-                "3. Fair Play: Gameplay recordings or Room IDs may be reviewed to maintain fair tournament competition.\n\n" +
-                "4. Support: If you have questions about your data, contact us anytime through 24×7 Support.",
+            body = state.appConfig.privacyPolicyText.ifBlank {
+                "FIREx24 respects your privacy and keeps your account information secure."
+            },
             onDismiss = { showPrivacyDialog = false }
         )
     }
@@ -223,10 +207,9 @@ fun ProfileScreen(
     if (showAboutDialog) {
         ProfileInfoDialog(
             title = "About Us",
-            body = "Welcome to FIREx24 — your competitive esports tournament arena.\n\n" +
-                "Compete in Solo, Duo, and Squad Free Fire matches, track live contests, view verified match results, and climb the leaderboard.\n\n" +
-                "Version: 1.1\n" +
-                "Support: Available 24×7 via our Help & Support desk.",
+            body = state.appConfig.aboutUsText.ifBlank {
+                "Welcome to FIREx24 — your competitive esports tournament arena.\nVersion: ${state.appConfig.latestVersion}"
+            },
             onDismiss = { showAboutDialog = false }
         )
     }
@@ -239,7 +222,7 @@ fun ProfileScreen(
             textContentColor = KgNavInactiveGray,
             title = {
                 Text(
-                    text = "Log Out of Khel Galli?",
+                    text = "Log Out of FireX24?",
                     fontFamily = OutfitFontFamily,
                     fontWeight = FontWeight.ExtraBold
                 )

@@ -1,5 +1,6 @@
 package com.example.ui.screens.admin
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -16,15 +17,21 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.KhelGalliDataState
 import com.example.model.TransactionStatus
 import com.example.model.TransactionType
 import com.example.ui.KhelGalliViewModel
+import com.example.ui.theme.KgRedPrimary
+import com.example.ui.theme.OutfitFontFamily
 
 @Composable
 fun AdminEarnTasksView(state: KhelGalliDataState, vm: KhelGalliViewModel) {
@@ -64,26 +71,7 @@ fun AdminEarnTasksView(state: KhelGalliDataState, vm: KhelGalliViewModel) {
 
 @Composable
 fun AdminDepositSettingsView(state: KhelGalliDataState, vm: KhelGalliViewModel) {
-    var minD by remember(state.adminExtra) { mutableStateOf(state.adminExtra.minDeposit.toString()) }
-    var maxD by remember(state.adminExtra) { mutableStateOf(state.adminExtra.maxDeposit.toString()) }
-    var bonusPct by remember(state.adminExtra) { mutableStateOf(state.adminExtra.depositBonusPercent.toString()) }
-    LazyColumn(modifier = Modifier.fillMaxSize().background(AdminBackgroundBrush), contentPadding = PaddingValues(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item { AdminSectionHeader("Deposit Settings", "Control deposit limits & bonus percentage") }
-        item {
-            AdminWhiteCard(topAccentColor = AdminBlue) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(minD, { minD = it.filter(Char::isDigit) }, label = { Text("Min Deposit ₹") }, colors = adminDarkFieldColors(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.weight(1f))
-                    OutlinedTextField(maxD, { maxD = it.filter(Char::isDigit) }, label = { Text("Max Deposit ₹") }, colors = adminDarkFieldColors(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.weight(1f))
-                }
-                Spacer(modifier = Modifier.height(8.dp))
-                OutlinedTextField(bonusPct, { bonusPct = it.filter(Char::isDigit) }, label = { Text("Deposit Bonus %") }, colors = adminDarkFieldColors(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.fillMaxWidth())
-                Spacer(modifier = Modifier.height(10.dp))
-                Button(onClick = { vm.updateAdminExtra(state.adminExtra.copy(minDeposit = minD.toIntOrNull() ?: 10, maxDeposit = maxD.toIntOrNull() ?: 50000, depositBonusPercent = bonusPct.toIntOrNull() ?: 0)) }, colors = ButtonDefaults.buttonColors(containerColor = AdminCoral), modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp)) {
-                    Text("Save Deposit Settings", color = Color.White, fontWeight = FontWeight.Bold)
-                }
-            }
-        }
-    }
+    AdminAppSettingsView(state = state, vm = vm)
 }
 
 @Composable
@@ -247,41 +235,248 @@ fun AdminOperationsDigestView(state: KhelGalliDataState, onNavigate: (String) ->
 }
 
 @Composable
-fun AdminStaffActivityView(state: KhelGalliDataState) {
-    LazyColumn(modifier = Modifier.fillMaxSize().background(AdminBackgroundBrush), contentPadding = PaddingValues(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item { AdminSectionHeader("Staff Activity", "Recent admin & moderator audit log") }
-        items(state.staffActivities, key = { it.id }) { log ->
-            AdminWhiteCard(topAccentColor = Color(0xFF818CF8)) {
-                Text(log.action, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = AdminTextPrimary)
-                Text("By ${log.staffName} • ${log.timestamp}", fontSize = 11.sp, color = AdminTextMuted)
-            }
-        }
-    }
+fun AdminStaffActivityView(state: KhelGalliDataState, vm: KhelGalliViewModel) {
+    AdminStaffActivityScreen(state = state, vm = vm)
 }
 
 @Composable
 fun AdminStaffWithdrawalsView(state: KhelGalliDataState, vm: KhelGalliViewModel) {
-    LazyColumn(modifier = Modifier.fillMaxSize().background(AdminBackgroundBrush), contentPadding = PaddingValues(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item { AdminSectionHeader("Staff Withdrawals", "Approve commission payouts to staff UPI") }
+    val clipboard = LocalClipboardManager.current
+    var historyStaffName by remember { mutableStateOf<String?>(null) }
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(AdminBackgroundBrush),
+        contentPadding = PaddingValues(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        item {
+            AdminSectionHeader("Staff Withdrawals", "Review payouts, copy UPI & view staff payout history")
+        }
         items(state.staffWithdrawals, key = { it.id }) { sw ->
-            val stColor = when (sw.status) { "Approved" -> AdminMint; "Rejected" -> AdminRedAccent; else -> AdminAmber }
+            val stColor = when (sw.status) {
+                "Approved" -> AdminGreenAccent
+                "Rejected" -> AdminRedAccent
+                else -> AdminAmber
+            }
+            val statusLower = sw.status.lowercase()
+
             AdminWhiteCard(topAccentColor = stColor) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("${sw.staffName} • ₹${sw.amount}", fontWeight = FontWeight.ExtraBold, fontSize = 14.sp, color = AdminTextPrimary)
-                        Text("${sw.upiId} • ${sw.timestamp}", fontSize = 11.sp, color = AdminTextMuted)
+                // Row 1: Staff Name — [GoldCoin] Amount   [View History]
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "${sw.staffName} —",
+                        fontFamily = OutfitFontFamily,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 15.5.sp,
+                        color = AdminTextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        AdminCoinDot(18.dp)
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = "${sw.amount}",
+                            fontFamily = OutfitFontFamily,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 16.sp,
+                            color = AdminTextPrimary
+                        )
                     }
-                    AdminPillBadge(sw.status.uppercase(), stColor.copy(alpha = 0.2f), stColor)
+                    Spacer(modifier = Modifier.width(2.dp))
+                    OutlinedButton(
+                        onClick = { historyStaffName = sw.staffName },
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(1.dp, KgRedPrimary.copy(alpha = 0.65f)),
+                        colors = ButtonDefaults.outlinedButtonColors(containerColor = AdminCoralSoft),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                        modifier = Modifier
+                            .heightIn(min = 32.dp)
+                            .testTag("staff_withdraw_history_${sw.id}")
+                    ) {
+                        Text(
+                            text = "View History",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = KgRedPrimary
+                        )
+                    }
                 }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                // Row 2: UPI / Account + Copy Button
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = sw.upiId,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = AdminTextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(AdminFieldBg)
+                            .border(1.dp, AdminCardBorderStrong, RoundedCornerShape(8.dp))
+                            .clickable {
+                                clipboard.setText(AnnotatedString(sw.upiId))
+                                vm.showToast("Copied: ${sw.upiId}")
+                            }
+                            .padding(horizontal = 9.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ContentCopy,
+                            contentDescription = "Copy staff UPI",
+                            tint = AdminTextPrimary,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Text(
+                            text = "Copy",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = AdminTextPrimary
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(5.dp))
+
+                // Row 3: Account holder & Meta info
+                Text(
+                    text = "Account holder: ${sw.staffName}",
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = AdminTextPrimary
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = "Staff Payout • $statusLower • ${sw.timestamp}",
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = stColor
+                )
+
                 if (sw.status == "Pending") {
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { vm.processStaffWithdrawal(sw.id, true) }, colors = ButtonDefaults.buttonColors(containerColor = AdminGreenAccent), modifier = Modifier.weight(1f).heightIn(min = 40.dp)) { Text("Approve", color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.Bold) }
-                        Button(onClick = { vm.processStaffWithdrawal(sw.id, false) }, colors = ButtonDefaults.buttonColors(containerColor = AdminRedAccent), modifier = Modifier.weight(1f).heightIn(min = 40.dp)) { Text("Reject", color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.Bold) }
+                        Button(
+                            onClick = { vm.processStaffWithdrawal(sw.id, true) },
+                            colors = ButtonDefaults.buttonColors(containerColor = AdminGreenAccent),
+                            shape = RoundedCornerShape(8.dp),
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                            modifier = Modifier.heightIn(min = 40.dp)
+                        ) {
+                            Text("Approve", fontSize = 12.5.sp, color = Color.White, fontWeight = FontWeight.ExtraBold)
+                        }
+                        Button(
+                            onClick = { vm.processStaffWithdrawal(sw.id, false) },
+                            colors = ButtonDefaults.buttonColors(containerColor = AdminRedAccent),
+                            shape = RoundedCornerShape(8.dp),
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                            modifier = Modifier.heightIn(min = 40.dp)
+                        ) {
+                            Text("Reject + Refund", fontSize = 12.5.sp, color = Color.White, fontWeight = FontWeight.ExtraBold)
+                        }
                     }
                 }
             }
         }
+    }
+
+    historyStaffName?.let { targetName ->
+        val staffMember = state.staffMembers.find { it.name.equals(targetName, ignoreCase = true) }
+        val staffHistory = remember(state.staffWithdrawals, targetName) {
+            state.staffWithdrawals.filter { it.staffName.equals(targetName, ignoreCase = true) }
+        }
+        val approvedSum = staffHistory.filter { it.status == "Approved" }.sumOf { it.amount }
+        AlertDialog(
+            onDismissRequest = { historyStaffName = null },
+            containerColor = AdminCardBg,
+            title = {
+                Column {
+                    Text(
+                        text = "$targetName • Payout History",
+                        fontFamily = OutfitFontFamily,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 17.sp,
+                        color = AdminTextPrimary
+                    )
+                    Text(
+                        text = "Approved: ₹$approvedSum • Commission Earned: ₹${staffMember?.totalEarned ?: 0}",
+                        fontSize = 11.sp,
+                        color = AdminTextMuted
+                    )
+                }
+            },
+            text = {
+                if (staffHistory.isEmpty()) {
+                    Text("No payout history found for this staff member.", fontSize = 13.sp, color = AdminTextMuted)
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.heightIn(max = 320.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(staffHistory, key = { "sw_hist_${it.id}" }) { h ->
+                            val hColor = when (h.status) {
+                                "Approved" -> AdminGreenAccent
+                                "Rejected" -> AdminRedAccent
+                                else -> AdminAmber
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Color(0xFFF8FAFC))
+                                    .border(1.dp, AdminCardBorder, RoundedCornerShape(10.dp))
+                                    .padding(10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(h.upiId, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = AdminTextPrimary)
+                                    Text("${h.status} • ${h.timestamp}", fontSize = 10.5.sp, color = hColor, fontWeight = FontWeight.SemiBold)
+                                }
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    AdminCoinDot(14.dp)
+                                    Spacer(modifier = Modifier.width(3.dp))
+                                    Text(
+                                        text = "${h.amount}",
+                                        fontFamily = OutfitFontFamily,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontSize = 14.sp,
+                                        color = AdminTextPrimary
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = { historyStaffName = null },
+                    colors = ButtonDefaults.buttonColors(containerColor = KgRedPrimary)
+                ) {
+                    Text("Close", color = Color.White, fontWeight = FontWeight.Bold)
+                }
+            }
+        )
     }
 }
 

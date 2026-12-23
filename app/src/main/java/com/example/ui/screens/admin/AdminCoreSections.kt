@@ -30,6 +30,7 @@ import com.example.ui.KhelGalliViewModel
 fun AdminUsersView(state: KhelGalliDataState, vm: KhelGalliViewModel, onlyAdmins: Boolean = false) {
     var query by remember { mutableStateOf("") }
     var editingUser by remember { mutableStateOf<User?>(null) }
+    var viewingUser by remember { mutableStateOf<User?>(null) }
 
     val users = remember(state.allUsers, query, onlyAdmins) {
         state.allUsers.filter { u ->
@@ -78,6 +79,35 @@ fun AdminUsersView(state: KhelGalliDataState, vm: KhelGalliViewModel, onlyAdmins
                             color = AdminTextPrimary
                         )
                     }
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = AdminCoralSoft,
+                        border = BorderStroke(1.dp, AdminCoral.copy(alpha = 0.4f)),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { viewingUser = u }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Visibility,
+                                contentDescription = "View user",
+                                tint = AdminCoral,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = "View",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = AdminCoral
+                            )
+                        }
+                    }
                 }
                 Spacer(modifier = Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -113,6 +143,81 @@ fun AdminUsersView(state: KhelGalliDataState, vm: KhelGalliViewModel, onlyAdmins
         }
     }
 
+    viewingUser?.let { target ->
+        val displayName = listOf(target.firstName, target.lastName)
+            .filter { it.isNotBlank() }
+            .joinToString(" ")
+            .ifBlank { target.username }
+        val rankLevel = (target.stats.totalWins / 3) + 1
+        val rankName = when {
+            rankLevel >= 6 -> "Heroic"
+            rankLevel >= 4 -> "Diamond"
+            rankLevel >= 3 -> "Gold"
+            rankLevel >= 2 -> "Silver"
+            else -> "Bronze"
+        }
+        val totalBalance = target.wallet.deposit + target.wallet.winnings + target.wallet.bonus
+        val fmt: (Double) -> String = { String.format(java.util.Locale.US, "%.2f", it) }
+
+        AlertDialog(
+            onDismissRequest = { viewingUser = null },
+            containerColor = Color.White,
+            shape = RoundedCornerShape(20.dp),
+            title = {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = displayName,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = AdminTextPrimary,
+                        fontSize = 19.sp
+                    )
+                    IconButton(onClick = { viewingUser = null }) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Close",
+                            tint = AdminTextMuted
+                        )
+                    }
+                }
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    UserDetailRow("Email", target.email.ifBlank { "—" })
+                    UserDetailRow("Phone", target.phone.ifBlank { "—" })
+                    UserDetailRow("FF UID", "—")
+                    UserDetailRow("FF Nickname", target.ign.ifBlank { "—" })
+                    UserDetailRow("Rank", "$rankName • Lv $rankLevel")
+                    UserDetailRow("Referral", "${target.referralCode.ifBlank { "—" }} (0)")
+                    UserDetailCoinRow("Balance", fmt(totalBalance))
+                    UserDetailCoinRow("Deposits", fmt(target.wallet.deposit))
+                    UserDetailCoinRow("Winnings", fmt(target.wallet.winnings))
+                    UserDetailRow("Matches", "${target.stats.matchesPlayed} played • ${target.stats.totalWins} won")
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Status: ",
+                            fontSize = 13.5.sp,
+                            color = AdminTextMuted
+                        )
+                        Text(
+                            text = if (target.isBanned) "Banned" else "Active",
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (target.isBanned) AdminRedAccent else AdminGreenAccent
+                        )
+                    }
+                }
+            },
+            confirmButton = {}
+        )
+    }
+
     editingUser?.let { target ->
         var dep by remember { mutableStateOf("") }
         var win by remember { mutableStateOf("") }
@@ -144,6 +249,48 @@ fun AdminUsersView(state: KhelGalliDataState, vm: KhelGalliViewModel, onlyAdmins
                 ) { Text("Apply", color = Color.White) }
             },
             dismissButton = { TextButton(onClick = { editingUser = null }) { Text("Cancel", color = AdminTextMuted) } }
+        )
+    }
+}
+
+@Composable
+private fun UserDetailRow(label: String, value: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = "$label: ",
+            fontSize = 13.5.sp,
+            color = AdminTextMuted
+        )
+        Text(
+            text = value,
+            fontSize = 13.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = AdminTextPrimary
+        )
+    }
+}
+
+@Composable
+private fun UserDetailCoinRow(label: String, value: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = "$label: ",
+            fontSize = 13.5.sp,
+            color = AdminTextMuted
+        )
+        AdminCoinDot(14.dp)
+        Spacer(modifier = Modifier.width(5.dp))
+        Text(
+            text = value,
+            fontSize = 13.5.sp,
+            fontWeight = FontWeight.Bold,
+            color = AdminTextPrimary
         )
     }
 }

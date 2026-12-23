@@ -37,6 +37,7 @@ data class KhelGalliDataState(
     val staffMembers: List<StaffMember> = AdminSeedData.staffMembers,
     val staffActivities: List<StaffActivityLog> = AdminSeedData.staffActivities,
     val staffWithdrawals: List<StaffWithdrawalItem> = AdminSeedData.staffWithdrawals,
+    val staffWalletTxs: List<StaffWalletTx> = emptyList(),
     val disputes: List<DisputeItem> = AdminSeedData.disputes,
     val playerBadges: List<PlayerBadgeItem> = AdminSeedData.playerBadges,
     val adminExtra: AdminSettingsExtra = AdminSettingsExtra(),
@@ -393,7 +394,7 @@ class KhelGalliRepository {
             prizePool = if (prizeType == PrizeType.SURVIVAL) prizeValue else prizeValue * maxPlayers,
             prizeDistribution = if (prizeType == PrizeType.SURVIVAL) mapOf(1 to (prizeValue * 0.6).toInt(), 2 to (prizeValue * 0.4).toInt()) else emptyMap(),
             artworkKey = mode.artworkKey,
-            description = "Custom ${mode.category} tournament created from Khel Galli Admin Panel."
+            description = "Custom ${mode.category} tournament created from FireX24 Admin Panel."
         )
         _state.update { s -> s.copy(tournaments = listOf(newMatch) + s.tournaments) }
     }
@@ -881,21 +882,42 @@ class KhelGalliRepository {
         }
     }
 
-    fun saveAnnouncement(text: String) {
-        if (text.isBlank()) return
+    fun saveAnnouncement(text: String, detailTitle: String = "", detailBody: String = "") {
+        val shortText = text.trim().ifBlank { detailTitle.trim() }
+        if (shortText.isBlank()) return
         _state.update { s ->
-            val item = AnnouncementItem("ann_${UUID.randomUUID().toString().take(6)}", text.trim(), true, nowLabel())
+            val item = AnnouncementItem(
+                id = "ann_${UUID.randomUUID().toString().take(6)}",
+                text = shortText,
+                isActive = true,
+                updatedLabel = nowLabel(),
+                detailTitle = detailTitle.trim(),
+                detailBody = detailBody.trim()
+            )
             s.copy(announcements = listOf(item) + s.announcements.map { it.copy(isActive = false) })
         }
     }
 
-    fun updateAnnouncement(id: String, text: String, setActive: Boolean = true) {
-        if (text.isBlank()) return
+    fun updateAnnouncement(
+        id: String,
+        text: String,
+        detailTitle: String = "",
+        detailBody: String = "",
+        setActive: Boolean = true
+    ) {
+        val shortText = text.trim().ifBlank { detailTitle.trim() }
+        if (shortText.isBlank()) return
         _state.update { s ->
             s.copy(
                 announcements = s.announcements.map { ann ->
                     when {
-                        ann.id == id -> ann.copy(text = text.trim(), isActive = if (setActive) true else ann.isActive, updatedLabel = nowLabel())
+                        ann.id == id -> ann.copy(
+                            text = shortText,
+                            detailTitle = if (detailTitle.isNotBlank() || detailBody.isNotBlank()) detailTitle.trim() else ann.detailTitle,
+                            detailBody = if (detailTitle.isNotBlank() || detailBody.isNotBlank()) detailBody.trim() else ann.detailBody,
+                            isActive = if (setActive) true else ann.isActive,
+                            updatedLabel = nowLabel()
+                        )
                         setActive -> ann.copy(isActive = false)
                         else -> ann
                     }
@@ -1081,6 +1103,21 @@ class KhelGalliRepository {
 
     fun updateAppConfig(config: AppConfig) {
         _state.update { s -> s.copy(appConfig = config) }
+    }
+
+    fun updateAllAppLinks(config: AppConfig, bannerLinks: Map<String, String>) {
+        _state.update { s ->
+            val updatedBanners = s.banners.map { b ->
+                if (bannerLinks.containsKey(b.id)) {
+                    b.copy(linkUrl = bannerLinks[b.id].orEmpty().trim())
+                } else b
+            }
+            s.copy(
+                appConfig = config,
+                banners = updatedBanners
+            )
+        }
+        logStaff("Updated App Links & Banner URLs")
     }
 
     // ---- Extended Dark-Maroon Admin Console Operations ----
@@ -1295,11 +1332,110 @@ class KhelGalliRepository {
         logStaff("Updated staff commission to $rate%")
     }
 
+    fun adjustStaffWallet(staffId: String, amount: Double, isAddMoney: Boolean, note: String) {
+        if (amount <= 0.0) return
+        val cleanNote = note.trim()
+        var staffName = ""
+        _state.update { s ->
+            val target = s.staffMembers.find { it.id == staffId } ?: return@update s
+            staffName = target.name
+            val updatedStaff = s.staffMembers.map { st ->
+                if (st.id == staffId) {
+                    if (isAddMoney) {
+                        st.copy(
+                            walletBalance = st.walletBalance + amount,
+                            totalEarned = st.totalEarned + amount.toInt()
+                        )
+                    } else {
+                        st.copy(
+                            walletBalance = (st.walletBalance - amount).coerceAtLeast(0.0),
+                            dueAmount = st.dueAmount + amount
+                        )
+                    }
+                } else st
+            }
+            val tx = StaffWalletTx(
+                id = "stx_${UUID.randomUUID().toString().take(8)}",
+                staffId = staffId,
+                title = if (isAddMoney) "Add Money" else "Due Deducted",
+                amount = amount,
+                isCredit = isAddMoney,
+                note = cleanNote.ifBlank { if (isAddMoney) "Added by Owner Admin" else "Due marked by Owner Admin" },
+                timestamp = nowLabel()
+            )
+            s.copy(
+                staffMembers = updatedStaff,
+                staffWalletTxs = listOf(tx) + s.staffWalletTxs
+            )
+        }
+        if (staffName.isNotBlank()) {
+            logStaff(
+                action = if (isAddMoney) "Added ₹${amount.toInt()} to $staffName wallet" else "Marked ₹${amount.toInt()} due on $staffName",
+                staffName = staffName
+            )
+        }
+    }
+
+    fun setStaffCommissionRate(staffId: String, category: String, perKill: Double, perMatch: Double) {
+        val cleanCat = category.trim().uppercase(Locale.ROOT)
+        if (cleanCat.isBlank()) return
+        val safeKill = perKill.coerceAtLeast(0.0)
+        val safeMatch = perMatch.coerceAtLeast(0.0)
+        var staffName = ""
+        _state.update { s ->
+            val target = s.staffMembers.find { it.id == staffId } ?: return@update s
+            staffName = target.name
+            val updatedStaff = s.staffMembers.map { st ->
+                if (st.id == staffId) {
+                    val others = st.categoryRates.filterNot { it.category.equals(cleanCat, ignoreCase = true) }
+                    val newList = (others + StaffCommissionRate(cleanCat, safeKill, safeMatch)).sortedBy { it.category }
+                    st.copy(categoryRates = newList)
+                } else st
+            }
+            s.copy(staffMembers = updatedStaff)
+        }
+        if (staffName.isNotBlank()) {
+            logStaff("Set $cleanCat rate (₹$safeKill/kill, ₹$safeMatch/match) for $staffName", staffName = staffName)
+        }
+    }
+
     fun processStaffWithdrawal(id: String, approve: Boolean) {
         _state.update { s ->
-            s.copy(staffWithdrawals = s.staffWithdrawals.map {
+            val target = s.staffWithdrawals.find { it.id == id }
+            val updatedWithdrawals = s.staffWithdrawals.map {
                 if (it.id == id) it.copy(status = if (approve) "Approved" else "Rejected") else it
-            })
+            }
+            val updatedStaff = if (approve && target != null && target.status != "Approved") {
+                s.staffMembers.map { st ->
+                    if (st.name.equals(target.staffName, ignoreCase = true)) {
+                        st.copy(
+                            totalWithdrawn = st.totalWithdrawn + target.amount,
+                            walletBalance = (st.walletBalance - target.amount).coerceAtLeast(0.0)
+                        )
+                    } else st
+                }
+            } else s.staffMembers
+            val newTx = if (approve && target != null && target.status != "Approved") {
+                val staffObj = s.staffMembers.find { it.name.equals(target.staffName, ignoreCase = true) }
+                if (staffObj != null) {
+                    listOf(
+                        StaffWalletTx(
+                            id = "stx_${UUID.randomUUID().toString().take(8)}",
+                            staffId = staffObj.id,
+                            title = "Withdrawal Approved",
+                            amount = target.amount.toDouble(),
+                            isCredit = false,
+                            note = "Paid to ${target.upiId}",
+                            timestamp = nowLabel()
+                        )
+                    )
+                } else emptyList()
+            } else emptyList()
+            s.copy(
+                staffWithdrawals = updatedWithdrawals,
+                staffMembers = updatedStaff,
+                staffWalletTxs = newTx + s.staffWalletTxs
+            )
         }
         logStaff(if (approve) "Approved staff payout" else "Rejected staff payout")
     }
@@ -1800,5 +1936,161 @@ class KhelGalliRepository {
         logStaff("Submitted match result & distributed ₹$totalCredited")
         return totalCredited
     }
+
+    /**
+     * Removes all distributed rewards (winnings, kills, wins) for a match from player wallets,
+     * leaderboard, and clears match results.
+     */
+    fun removeAllMatchRewards(matchId: String): Int {
+        return reclaimMatchRewards(matchId = matchId, reopen = false)
+    }
+
+    /**
+     * Reopens a match back to UPCOMING, marks it as reopened, and reclaims any distributed prizes
+     * from player wallets and leaderboard.
+     */
+    fun reopenMatch(matchId: String): Int {
+        return reclaimMatchRewards(matchId = matchId, reopen = true)
+    }
+
+    private fun reclaimMatchRewards(matchId: String, reopen: Boolean): Int {
+        var totalReclaimed = 0
+        var matchNumber = 0
+        var found = false
+
+        _state.update { s ->
+            val target = s.tournaments.find { it.id == matchId } ?: return@update s
+            found = true
+            matchNumber = target.matchNumber
+            val oldResults = target.results
+
+            var updatedUsers = s.allUsers
+            var updatedTxs = s.transactions
+            val updatedLeaderboard = s.leaderboard.toMutableList()
+            val newNotifs = mutableListOf<AppNotification>()
+
+            oldResults.forEach { row ->
+                val winAmount = row.winnings.coerceAtLeast(0)
+                val killsAmount = row.kills.coerceAtLeast(0)
+                val wonBefore = row.rank == 1
+                if (winAmount == 0 && killsAmount == 0 && !wonBefore) return@forEach
+
+                totalReclaimed += winAmount
+
+                val matchedUser = updatedUsers.find {
+                    it.username.equals(row.username, ignoreCase = true) ||
+                        (row.ign.isNotBlank() && it.ign.equals(row.ign, ignoreCase = true))
+                }
+
+                if (matchedUser != null) {
+                    updatedUsers = updatedUsers.map { u ->
+                        if (u.id == matchedUser.id) {
+                            u.copy(
+                                wallet = u.wallet.copy(
+                                    winnings = (u.wallet.winnings - winAmount).coerceAtLeast(0.0)
+                                ),
+                                stats = u.stats.copy(
+                                    totalKills = (u.stats.totalKills - killsAmount).coerceAtLeast(0),
+                                    totalWins = (u.stats.totalWins - if (wonBefore) 1 else 0).coerceAtLeast(0),
+                                    totalWinnings = (u.stats.totalWinnings - winAmount).coerceAtLeast(0)
+                                )
+                            )
+                        } else u
+                    }
+
+                    if (winAmount > 0) {
+                        updatedTxs = listOf(
+                            WalletTransaction(
+                                id = "tx_${UUID.randomUUID().toString().take(8)}",
+                                userId = matchedUser.id,
+                                type = TransactionType.ENTRY,
+                                amount = winAmount.toDouble(),
+                                status = TransactionStatus.COMPLETED,
+                                title = if (reopen) {
+                                    "Match Reopened • #${target.matchNumber}"
+                                } else {
+                                    "Prize Reversed • #${target.matchNumber}"
+                                },
+                                subtitle = "Prize deducted by admin",
+                                timestampLabel = nowLabel()
+                            )
+                        ) + updatedTxs
+                    }
+
+                    if (matchedUser.id == s.currentUser.id && winAmount > 0) {
+                        newNotifs.add(
+                            AppNotification(
+                                id = "notif_${UUID.randomUUID().toString().take(8)}",
+                                title = if (reopen) {
+                                    "Match Reopened • #${target.matchNumber}"
+                                } else {
+                                    "Rewards Removed • #${target.matchNumber}"
+                                },
+                                message = "₹$winAmount prize was reclaimed by admin.",
+                                type = NotificationType.WALLET,
+                                timestampLabel = "Just now",
+                                isRead = false
+                            )
+                        )
+                    }
+                }
+
+                val lbIdx = updatedLeaderboard.indexOfFirst {
+                    it.username.equals(row.username, ignoreCase = true)
+                }
+                if (lbIdx >= 0) {
+                    val cur = updatedLeaderboard[lbIdx]
+                    updatedLeaderboard[lbIdx] = cur.copy(
+                        totalWinnings = (cur.totalWinnings - winAmount).coerceAtLeast(0),
+                        totalKills = (cur.totalKills - killsAmount).coerceAtLeast(0),
+                        totalWins = (cur.totalWins - if (wonBefore) 1 else 0).coerceAtLeast(0)
+                    )
+                }
+            }
+
+            val updatedMatches = s.tournaments.map { m ->
+                if (m.id == matchId) {
+                    if (reopen) {
+                        m.copy(
+                            status = MatchStatus.UPCOMING,
+                            isReopened = true,
+                            results = emptyList(),
+                            resultScreenshots = emptyList(),
+                            resultImageUrl = "",
+                            resultNote = ""
+                        )
+                    } else {
+                        m.copy(
+                            results = emptyList(),
+                            resultScreenshots = emptyList(),
+                            resultImageUrl = "",
+                            resultNote = ""
+                        )
+                    }
+                } else m
+            }
+
+            val updatedCurrent = updatedUsers.find { it.id == s.currentUser.id } ?: s.currentUser
+            s.copy(
+                tournaments = updatedMatches,
+                allUsers = updatedUsers,
+                currentUser = updatedCurrent,
+                transactions = updatedTxs,
+                leaderboard = updatedLeaderboard.sortedByDescending { it.totalWinnings },
+                notifications = newNotifs + s.notifications
+            )
+        }
+
+        if (found) {
+            if (reopen) {
+                logStaff("Reopened Match #$matchNumber & reclaimed ₹$totalReclaimed")
+            } else {
+                logStaff("Removed rewards for Match #$matchNumber & reclaimed ₹$totalReclaimed")
+            }
+        }
+        return totalReclaimed
+    }
 }
+
+
 

@@ -152,7 +152,7 @@ fun ReferralScreen(
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "Invite your squad to Khel Galli and earn ₹25 bonus for every friend who plays a paid match.",
+                        text = "Invite your squad to FireX24 and earn ₹25 bonus for every friend who plays a paid match.",
                         fontSize = 12.5.sp,
                         lineHeight = 18.sp,
                         fontWeight = FontWeight.Medium,
@@ -267,14 +267,17 @@ fun ReferralScreen(
                                 )
                             )
                             .clickable {
+                                val appLink = state.appConfig.apkUrl.ifBlank { state.appConfig.websiteUrl }.trim()
+                                val shareBody = if (appLink.isNotBlank()) {
+                                    "Join FireX24 Free Fire tournaments! Use my code $code to earn a welcome bonus. Download: $appLink"
+                                } else {
+                                    "Join FireX24 Free Fire tournaments! Use my code $code to earn a welcome bonus."
+                                }
                                 val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                                    putExtra(
-                                        Intent.EXTRA_TEXT,
-                                        "Join Khel Galli Free Fire tournaments! Use my code $code to earn a welcome bonus."
-                                    )
+                                    putExtra(Intent.EXTRA_TEXT, shareBody)
                                     type = "text/plain"
                                 }
-                                context.startActivity(Intent.createChooser(sendIntent, "Share Khel Galli"))
+                                context.startActivity(Intent.createChooser(sendIntent, "Share FireX24"))
                             }
                             .testTag("share_referral_button"),
                         contentAlignment = Alignment.Center
@@ -370,7 +373,7 @@ fun ReferralScreen(
                 ReferralStep(
                     num = 2,
                     title = "Friend Registers",
-                    desc = "They sign up on Khel Galli and enter your referral code.",
+                    desc = "They sign up on FireX24 and enter your referral code.",
                     icon = Icons.Rounded.PersonAdd
                 )
                 ReferralStep(
