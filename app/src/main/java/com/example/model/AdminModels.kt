@@ -59,11 +59,48 @@ data class EarnTaskItem(
 data class StaffMember(
     val id: String,
     val name: String,
-    val role: String, // Moderator, Finance, Room Manager
+    val role: String, // Moderator, Finance, Room Manager, Staff
     val email: String,
     val commissionRate: Int = 5,
     val totalEarned: Int = 0,
-    val isActive: Boolean = true
+    val isActive: Boolean = true,
+    val permissions: Set<String> = emptySet(),
+    val allowedCategories: Set<String> = emptySet()
+)
+
+data class AdminPermissionOption(
+    val key: String,
+    val label: String,
+    val sectionId: String
+)
+
+val ADMIN_SECTION_PERMISSIONS: List<AdminPermissionOption> = listOf(
+    AdminPermissionOption("create_edit_matches", "Create/Edit Matches", "Matches"),
+    AdminPermissionOption("post_results", "Post Results", "Results"),
+    AdminPermissionOption("distribute_prize", "Distribute Prize", "Results"),
+    AdminPermissionOption("manage_room_idp", "Manage Room ID/Pass", "Matches"),
+    AdminPermissionOption("match_history", "Match History", "Match History"),
+    AdminPermissionOption("process_withdrawals", "Process Withdrawals", "Withdrawals"),
+    AdminPermissionOption("manage_users", "Manage Users (block, wallet)", "Users"),
+    AdminPermissionOption("note_reviews", "Note Reviews", "Note Reviews"),
+    AdminPermissionOption("refunds", "Refunds", "Refunds"),
+    AdminPermissionOption("send_notifications", "Send Notifications", "Send Notification"),
+    AdminPermissionOption("notice_board", "Notice Board", "Notice Board"),
+    AdminPermissionOption("earn_tasks", "Earn Tasks & Claims", "Earn Tasks"),
+    AdminPermissionOption("finance_report", "View Finance Report", "Finance Report"),
+    AdminPermissionOption("view_transactions", "View All Transactions", "Transactions"),
+    AdminPermissionOption("view_leaderboard", "View Leaderboard", "Leaderboard"),
+    AdminPermissionOption("sliders", "Sliders / Promotions", "Sliders"),
+    AdminPermissionOption("game_categories", "Game Categories", "Categories"),
+    AdminPermissionOption("home_modes", "Home Modes", "Home Modes"),
+    AdminPermissionOption("deposit_settings", "Deposit Settings", "Deposit Settings"),
+    AdminPermissionOption("referral_config", "Referral Config", "Referral Config"),
+    AdminPermissionOption("support_tickets", "Support Tickets", "Support"),
+    AdminPermissionOption("disputes_1v1", "Play 1v1 Disputes", "Play 1v1 Disputes"),
+    AdminPermissionOption("withdraw_methods", "Withdraw Methods Config", "Withdraw Methods"),
+    AdminPermissionOption("payment_gateways", "Payment Gateways", "Payment Gateways"),
+    AdminPermissionOption("player_badges", "Player Badges", "Player Badges"),
+    AdminPermissionOption("room_alert_broadcast", "Room Alert Broadcast", "Room Alert Broadcast")
 )
 
 data class StaffActivityLog(

@@ -45,6 +45,8 @@ fun ProfileScreen(
 ) {
     BackHandler(onBack = onBack)
     var showLogoutDialog by remember { mutableStateOf(false) }
+    var showPrivacyDialog by remember { mutableStateOf(false) }
+    var showAboutDialog by remember { mutableStateOf(false) }
     val user = state.currentUser
 
     LazyColumn(
@@ -186,20 +188,47 @@ fun ProfileScreen(
                 modifier = Modifier.padding(horizontal = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                ProfileMenuRow("Edit Profile & IGN", "Update username, phone & Free Fire ID", Icons.Rounded.Person, KgRedPrimary, "profile_edit_row", onOpenProfileDetails)
+                ProfileMenuRow("Edit Profile", "View profile details & change password", Icons.Rounded.Person, KgRedPrimary, "profile_edit_row", onOpenProfileDetails)
                 ProfileMenuRow("My Wallet", "Add coins, withdraw & transaction history", Icons.Rounded.AccountBalanceWallet, Color(0xFF16A34A), "profile_wallet_row", onOpenWallet)
-                ProfileMenuRow("My Matches", "Ongoing, upcoming & completed rooms", Icons.Rounded.SportsEsports, Color(0xFF0284C7), "profile_matches_row", onOpenTournaments)
-                ProfileMenuRow("Game Statistics", "View kills, wins & career performance", Icons.Rounded.BarChart, Color(0xFFD97706), "profile_stats_row", onOpenStats)
                 ProfileMenuRow("Global Leaderboard", "See top earners and fraggers", Icons.Rounded.EmojiEvents, Color(0xFFEAB308), "profile_leaderboard_row", onOpenLeaderboard)
                 ProfileMenuRow("24×7 Support", "WhatsApp, Telegram & dispute desk", Icons.Rounded.SupportAgent, KgWhatsapp, "profile_support_row", onOpenSupport)
-                if (user.isAdmin && com.example.data.AuthAccountStore.isAdminEmail(user.email)) {
+                ProfileMenuRow("Privacy Policy", "Data safety, fair-play & account terms", Icons.Rounded.Shield, Color(0xFF0284C7), "profile_privacy_row", onClick = { showPrivacyDialog = true })
+                ProfileMenuRow("About Us", "About FIREx24 tournaments & app info", Icons.Rounded.Info, Color(0xFF7C3AED), "profile_about_row", onClick = { showAboutDialog = true })
+                val isOwnerAdmin = user.isAdmin && com.example.data.AuthAccountStore.isAdminEmail(user.email)
+                val isActiveStaff = state.staffMembers.any { it.isActive && it.email.equals(user.email, ignoreCase = true) }
+                if (isOwnerAdmin) {
                     ProfileMenuRow("Admin Panel", "Manage matches, rooms, users & rules", Icons.Rounded.AdminPanelSettings, KgRedDeep, "profile_admin_row", onOpenAdmin)
+                } else if (isActiveStaff) {
+                    ProfileMenuRow("Staff Panel", "Manage your assigned sections & matches", Icons.Rounded.Badge, Color(0xFF0F766E), "profile_staff_row", onOpenAdmin)
                 }
-                ProfileMenuRow("Log Out", "Sign out of your Khel Galli account", Icons.AutoMirrored.Rounded.Logout, KgRedPrimary, "profile_logout_row", onClick = {
+                ProfileMenuRow("Log Out", "Sign out of your FIREx24 account", Icons.AutoMirrored.Rounded.Logout, KgRedPrimary, "profile_logout_row", onClick = {
                     showLogoutDialog = true
                 }, isDestructive = true)
             }
         }
+    }
+
+    if (showPrivacyDialog) {
+        ProfileInfoDialog(
+            title = "Privacy Policy",
+            body = "FIREx24 respects your privacy and keeps your account information secure.\n\n" +
+                "1. Account Data: Your name, username, phone number, and email are used only to manage your tournament profile and match participation.\n\n" +
+                "2. Security: Passwords are stored securely using salted encryption and are never shared with third parties.\n\n" +
+                "3. Fair Play: Gameplay recordings or Room IDs may be reviewed to maintain fair tournament competition.\n\n" +
+                "4. Support: If you have questions about your data, contact us anytime through 24×7 Support.",
+            onDismiss = { showPrivacyDialog = false }
+        )
+    }
+
+    if (showAboutDialog) {
+        ProfileInfoDialog(
+            title = "About Us",
+            body = "Welcome to FIREx24 — your competitive esports tournament arena.\n\n" +
+                "Compete in Solo, Duo, and Squad Free Fire matches, track live contests, view verified match results, and climb the leaderboard.\n\n" +
+                "Version: 1.1\n" +
+                "Support: Available 24×7 via our Help & Support desk.",
+            onDismiss = { showAboutDialog = false }
+        )
     }
 
     if (showLogoutDialog) {
@@ -334,4 +363,43 @@ private fun ProfileMenuRow(
             tint = if (isDestructive) KgRedPrimary else Color(0xFF94A3B8)
         )
     }
+}
+
+@Composable
+private fun ProfileInfoDialog(
+    title: String,
+    body: String,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = KgWhite,
+        titleContentColor = KgTextDark,
+        textContentColor = Color(0xFF334155),
+        title = {
+            Text(
+                text = title,
+                fontFamily = OutfitFontFamily,
+                fontWeight = FontWeight.ExtraBold,
+                color = KgTextDark
+            )
+        },
+        text = {
+            Text(
+                text = body,
+                fontSize = 13.5.sp,
+                lineHeight = 20.sp,
+                color = Color(0xFF334155)
+            )
+        },
+        confirmButton = {
+            Button(
+                onClick = onDismiss,
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = KgRedPrimary)
+            ) {
+                Text("CLOSE", fontWeight = FontWeight.ExtraBold, color = KgWhite)
+            }
+        }
+    )
 }

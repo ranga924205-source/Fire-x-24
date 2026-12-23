@@ -33,6 +33,60 @@ class AuthAccountStore(context: Context) {
     private val prefs: SharedPreferences =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
+    private fun parseUserFromJson(obj: JSONObject): User {
+        val emailVal = obj.optString("email", "")
+        val usernameVal = obj.optString("username", "Player")
+        return User(
+            id = obj.optString("id", "user_${UUID.randomUUID().toString().take(8)}"),
+            firstName = obj.optString("firstName", ""),
+            lastName = obj.optString("lastName", ""),
+            username = usernameVal,
+            email = emailVal,
+            phone = obj.optString("phone", ""),
+            ign = obj.optString("ign", usernameVal.uppercase()),
+            referralCode = obj.optString("referralCode", "FX24"),
+            wallet = Wallet(
+                deposit = obj.optDouble("walletDeposit", 0.0),
+                winnings = obj.optDouble("walletWinnings", 0.0),
+                bonus = obj.optDouble("walletBonus", 0.0)
+            ),
+            isKycVerified = obj.optBoolean("isKycVerified", false),
+            isBanned = obj.optBoolean("isBanned", false),
+            isAdmin = isAdminEmail(emailVal),
+            stats = UserStats(
+                matchesPlayed = obj.optInt("matchesPlayed", 0),
+                totalWins = obj.optInt("totalWins", 0),
+                totalKills = obj.optInt("totalKills", 0),
+                totalWinnings = obj.optInt("totalWinnings", 0)
+            ),
+            notificationsEnabled = obj.optBoolean("notificationsEnabled", true)
+        )
+    }
+
+    private fun userToJson(u: User): JSONObject {
+        return JSONObject().apply {
+            put("id", u.id)
+            put("firstName", u.firstName)
+            put("lastName", u.lastName)
+            put("username", u.username)
+            put("email", u.email)
+            put("phone", u.phone)
+            put("ign", u.ign)
+            put("referralCode", u.referralCode)
+            put("walletDeposit", u.wallet.deposit)
+            put("walletWinnings", u.wallet.winnings)
+            put("walletBonus", u.wallet.bonus)
+            put("isKycVerified", u.isKycVerified)
+            put("isBanned", u.isBanned)
+            put("isAdmin", isAdminEmail(u.email))
+            put("matchesPlayed", u.stats.matchesPlayed)
+            put("totalWins", u.stats.totalWins)
+            put("totalKills", u.stats.totalKills)
+            put("totalWinnings", u.stats.totalWinnings)
+            put("notificationsEnabled", u.notificationsEnabled)
+        }
+    }
+
     fun loadAccounts(): List<StoredAuthAccount> {
         val raw = prefs.getString(KEY_ACCOUNTS_JSON, null) ?: return emptyList()
         return try {
@@ -40,41 +94,21 @@ class AuthAccountStore(context: Context) {
             buildList {
                 for (i in 0 until arr.length()) {
                     val obj = arr.optJSONObject(i) ?: continue
-                    val emailVal = obj.getString("email")
-                    val user = User(
-                        id = obj.getString("id"),
-                        firstName = obj.optString("firstName", ""),
-                        lastName = obj.optString("lastName", ""),
-                        username = obj.getString("username"),
-                        email = emailVal,
-                        phone = obj.getString("phone"),
-                        ign = obj.optString("ign", obj.getString("username").uppercase()),
-                        referralCode = obj.optString("referralCode", "FX24"),
-                        wallet = Wallet(
-                            deposit = obj.optDouble("walletDeposit", 0.0),
-                            winnings = obj.optDouble("walletWinnings", 0.0),
-                            bonus = obj.optDouble("walletBonus", 0.0)
-                        ),
-                        isKycVerified = obj.optBoolean("isKycVerified", false),
-                        isBanned = obj.optBoolean("isBanned", false),
-                        isAdmin = isAdminEmail(emailVal),
-                        stats = UserStats(
-                            matchesPlayed = obj.optInt("matchesPlayed", 0),
-                            totalWins = obj.optInt("totalWins", 0),
-                            totalKills = obj.optInt("totalKills", 0),
-                            totalWinnings = obj.optInt("totalWinnings", 0)
-                        ),
-                        notificationsEnabled = obj.optBoolean("notificationsEnabled", true)
-                    )
-                    add(
-                        StoredAuthAccount(
-                            user = user,
-                            phoneNormalized = obj.getString("phoneNormalized"),
-                            saltBase64 = obj.getString("salt"),
-                            passwordHashBase64 = obj.getString("passwordHash"),
-                            promoCodeUsed = obj.optString("promoCodeUsed", "")
+                    try {
+                        val user = parseUserFromJson(obj)
+                        if (user.id.isBlank()) continue
+                        add(
+                            StoredAuthAccount(
+                                user = user,
+                                phoneNormalized = obj.optString("phoneNormalized", normalizePhone(user.phone)),
+                                saltBase64 = obj.optString("salt", ""),
+                                passwordHashBase64 = obj.optString("passwordHash", ""),
+                                promoCodeUsed = obj.optString("promoCodeUsed", "")
+                            )
                         )
-                    )
+                    } catch (_: Exception) {
+                        // Skip only malformed record so valid accounts stay intact
+                    }
                 }
             }
         } catch (_: Exception) {
@@ -85,67 +119,78 @@ class AuthAccountStore(context: Context) {
     private fun saveAccounts(accounts: List<StoredAuthAccount>) {
         val arr = JSONArray()
         accounts.forEach { acc ->
-            val u = acc.user
-            arr.put(
-                JSONObject().apply {
-                    put("id", u.id)
-                    put("firstName", u.firstName)
-                    put("lastName", u.lastName)
-                    put("username", u.username)
-                    put("email", u.email)
-                    put("phone", u.phone)
-                    put("ign", u.ign)
-                    put("referralCode", u.referralCode)
-                    put("walletDeposit", u.wallet.deposit)
-                    put("walletWinnings", u.wallet.winnings)
-                    put("walletBonus", u.wallet.bonus)
-                    put("isKycVerified", u.isKycVerified)
-                    put("isBanned", u.isBanned)
-                    put("isAdmin", u.isAdmin)
-                    put("matchesPlayed", u.stats.matchesPlayed)
-                    put("totalWins", u.stats.totalWins)
-                    put("totalKills", u.stats.totalKills)
-                    put("totalWinnings", u.stats.totalWinnings)
-                    put("notificationsEnabled", u.notificationsEnabled)
-                    put("phoneNormalized", acc.phoneNormalized)
-                    put("salt", acc.saltBase64)
-                    put("passwordHash", acc.passwordHashBase64)
-                    put("promoCodeUsed", acc.promoCodeUsed)
-                }
-            )
+            val obj = userToJson(acc.user).apply {
+                put("phoneNormalized", acc.phoneNormalized)
+                put("salt", acc.saltBase64)
+                put("passwordHash", acc.passwordHashBase64)
+                put("promoCodeUsed", acc.promoCodeUsed)
+            }
+            arr.put(obj)
         }
-        prefs.edit().putString(KEY_ACCOUNTS_JSON, arr.toString()).apply()
+        prefs.edit().putString(KEY_ACCOUNTS_JSON, arr.toString()).commit()
     }
 
     fun getActiveSessionUser(): User? {
         if (!prefs.getBoolean(KEY_IS_LOGGED_IN, false)) return null
-        val activeId = prefs.getString(KEY_ACTIVE_USER_ID, null) ?: return null
-        return loadAccounts().find { it.user.id == activeId }?.user
+        val activeId = prefs.getString(KEY_ACTIVE_USER_ID, null)
+        val activeEmail = prefs.getString(KEY_ACTIVE_USER_EMAIL, null)
+        val accounts = loadAccounts()
+
+        val found = accounts.find { !activeId.isNullOrBlank() && it.user.id == activeId }?.user
+            ?: accounts.find { !activeEmail.isNullOrBlank() && it.user.email.equals(activeEmail, ignoreCase = true) }?.user
+        if (found != null) {
+            return found.copy(isAdmin = isAdminEmail(found.email))
+        }
+
+        // Fallback to active user snapshot so session never drops unexpectedly
+        val snapshotRaw = prefs.getString(KEY_ACTIVE_USER_SNAPSHOT, null) ?: return null
+        return try {
+            parseUserFromJson(JSONObject(snapshotRaw))
+        } catch (_: Exception) {
+            null
+        }
     }
 
     fun hasAnyRegisteredAccount(): Boolean = loadAccounts().isNotEmpty()
 
-    fun setSession(userId: String?) {
-        prefs.edit()
-            .putBoolean(KEY_IS_LOGGED_IN, userId != null)
-            .apply {
-                if (userId != null) putString(KEY_ACTIVE_USER_ID, userId)
-                else remove(KEY_ACTIVE_USER_ID)
-            }
-            .apply()
+    fun setSession(user: User?) {
+        val editor = prefs.edit()
+        if (user != null) {
+            val sanitized = user.copy(isAdmin = isAdminEmail(user.email))
+            editor
+                .putBoolean(KEY_IS_LOGGED_IN, true)
+                .putString(KEY_ACTIVE_USER_ID, sanitized.id)
+                .putString(KEY_ACTIVE_USER_EMAIL, sanitized.email.trim().lowercase())
+                .putString(KEY_ACTIVE_USER_SNAPSHOT, userToJson(sanitized).toString())
+        } else {
+            editor
+                .putBoolean(KEY_IS_LOGGED_IN, false)
+                .remove(KEY_ACTIVE_USER_ID)
+                .remove(KEY_ACTIVE_USER_EMAIL)
+                .remove(KEY_ACTIVE_USER_SNAPSHOT)
+        }
+        editor.commit()
     }
 
     fun updateStoredUser(updatedUser: User) {
-        val accounts = loadAccounts()
-        val idx = accounts.indexOfFirst { it.user.id == updatedUser.id }
-        if (idx == -1) return
         val sanitized = updatedUser.copy(isAdmin = isAdminEmail(updatedUser.email))
-        val next = accounts.toMutableList()
-        next[idx] = next[idx].copy(
-            user = sanitized,
-            phoneNormalized = normalizePhone(sanitized.phone).ifEmpty { next[idx].phoneNormalized }
-        )
-        saveAccounts(next)
+        val accounts = loadAccounts()
+        val idx = accounts.indexOfFirst { it.user.id == sanitized.id }
+        if (idx != -1) {
+            val next = accounts.toMutableList()
+            next[idx] = next[idx].copy(
+                user = sanitized,
+                phoneNormalized = normalizePhone(sanitized.phone).ifEmpty { next[idx].phoneNormalized }
+            )
+            saveAccounts(next)
+        }
+        val activeId = prefs.getString(KEY_ACTIVE_USER_ID, null)
+        if (prefs.getBoolean(KEY_IS_LOGGED_IN, false) && activeId == sanitized.id) {
+            prefs.edit()
+                .putString(KEY_ACTIVE_USER_EMAIL, sanitized.email.trim().lowercase())
+                .putString(KEY_ACTIVE_USER_SNAPSHOT, userToJson(sanitized).toString())
+                .commit()
+        }
     }
 
     fun registerAccount(
@@ -227,8 +272,40 @@ class AuthAccountStore(context: Context) {
             promoCodeUsed = promoCode.trim().uppercase()
         )
         saveAccounts(accounts + stored)
-        setSession(newUser.id)
+        setSession(newUser)
         return AuthResult.Success(newUser, isFirstAccount = isOwnerAdmin)
+    }
+
+    fun authenticateByEmail(email: String, password: String): AuthResult {
+        val cleanEmail = email.trim().lowercase()
+        if (!EMAIL_REGEX.matches(cleanEmail)) {
+            return AuthResult.Error("Please enter a valid Gmail / email address.")
+        }
+        if (password.isEmpty()) {
+            return AuthResult.Error("Please enter your password.")
+        }
+        val accounts = loadAccounts()
+        val match = accounts.find { it.user.email.equals(cleanEmail, ignoreCase = true) }
+            ?: return AuthResult.Error("No account found with this Gmail. Please Sign Up.")
+
+        if (match.user.isBanned) {
+            return AuthResult.Error("This account has been suspended. Contact support.")
+        }
+        if (match.saltBase64.isBlank() || match.passwordHashBase64.isBlank()) {
+            return AuthResult.Error("Account credentials are invalid. Please reset your password.")
+        }
+        val salt = Base64.decode(match.saltBase64, Base64.NO_WRAP)
+        val candidateHash = hashPassword(password, salt)
+        if (!MessageDigest.isEqual(
+                candidateHash.toByteArray(Charsets.UTF_8),
+                match.passwordHashBase64.toByteArray(Charsets.UTF_8)
+            )
+        ) {
+            return AuthResult.Error("Incorrect password. Please try again.")
+        }
+        val resolvedUser = match.user.copy(isAdmin = isAdminEmail(match.user.email))
+        setSession(resolvedUser)
+        return AuthResult.Success(resolvedUser)
     }
 
     fun authenticate(phone: String, password: String): AuthResult {
@@ -256,7 +333,7 @@ class AuthAccountStore(context: Context) {
             return AuthResult.Error("Incorrect password. Please try again.")
         }
         val resolvedUser = match.user.copy(isAdmin = isAdminEmail(match.user.email))
-        setSession(resolvedUser.id)
+        setSession(resolvedUser)
         return AuthResult.Success(resolvedUser)
     }
 
@@ -288,6 +365,40 @@ class AuthAccountStore(context: Context) {
         return AuthResult.Success(next[idx].user)
     }
 
+    fun changePassword(userId: String, currentPassword: String, newPassword: String): AuthResult {
+        if (currentPassword.isEmpty()) {
+            return AuthResult.Error("Please enter your current password.")
+        }
+        if (newPassword.length < 6) {
+            return AuthResult.Error("New password must be at least 6 characters.")
+        }
+        val accounts = loadAccounts()
+        val idx = accounts.indexOfFirst { it.user.id == userId }
+        if (idx == -1) {
+            return AuthResult.Error("Account not found. Please log in again.")
+        }
+        val existing = accounts[idx]
+        val oldSalt = Base64.decode(existing.saltBase64, Base64.NO_WRAP)
+        val candidateHash = hashPassword(currentPassword, oldSalt)
+        if (!MessageDigest.isEqual(
+                candidateHash.toByteArray(Charsets.UTF_8),
+                existing.passwordHashBase64.toByteArray(Charsets.UTF_8)
+            )
+        ) {
+            return AuthResult.Error("Current password is incorrect.")
+        }
+        if (currentPassword == newPassword) {
+            return AuthResult.Error("New password must be different from your current password.")
+        }
+        val newSalt = ByteArray(16).also { SecureRandom().nextBytes(it) }
+        val newSaltB64 = Base64.encodeToString(newSalt, Base64.NO_WRAP)
+        val newHashB64 = hashPassword(newPassword, newSalt)
+        val next = accounts.toMutableList()
+        next[idx] = existing.copy(saltBase64 = newSaltB64, passwordHashBase64 = newHashB64)
+        saveAccounts(next)
+        return AuthResult.Success(next[idx].user)
+    }
+
     private fun hashPassword(password: String, salt: ByteArray): String {
         val md = MessageDigest.getInstance("SHA-256")
         md.update(salt)
@@ -301,6 +412,8 @@ class AuthAccountStore(context: Context) {
         private const val KEY_ACCOUNTS_JSON = "accounts_json"
         private const val KEY_IS_LOGGED_IN = "is_logged_in"
         private const val KEY_ACTIVE_USER_ID = "active_user_id"
+        private const val KEY_ACTIVE_USER_EMAIL = "active_user_email"
+        private const val KEY_ACTIVE_USER_SNAPSHOT = "active_user_snapshot"
         private val EMAIL_REGEX = Regex("^[A-Za-z0-9+_.-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$")
 
         fun isAdminEmail(email: String): Boolean {

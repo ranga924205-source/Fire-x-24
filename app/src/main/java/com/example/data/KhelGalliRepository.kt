@@ -83,6 +83,17 @@ class KhelGalliRepository {
 
     fun joinMatch(matchId: String, ign: String, preferredSlot: Int?): Result<String> {
         val current = _state.value
+        val match = current.tournaments.find { it.id == matchId }
+            ?: return Result.failure(IllegalArgumentException("Match not found"))
+        val takenSlots = match.players.map { it.slot }.toSet()
+        val chosenSlot = preferredSlot?.takeIf { it in 1..match.maxPlayers && it !in takenSlots }
+            ?: (1..match.maxPlayers).firstOrNull { it !in takenSlots }
+            ?: return Result.failure(IllegalStateException("All slots are already filled"))
+        return joinMatchSlots(matchId, listOf(chosenSlot to ign))
+    }
+
+    fun joinMatchSlots(matchId: String, entries: List<Pair<Int, String>>): Result<String> {
+        val current = _state.value
         val user = current.currentUser
         val match = current.tournaments.find { it.id == matchId }
             ?: return Result.failure(IllegalArgumentException("Match not found"))
@@ -90,20 +101,62 @@ class KhelGalliRepository {
         if (match.players.any { it.userId == user.id }) {
             return Result.failure(IllegalStateException("You have already joined this match"))
         }
+        if (match.status != MatchStatus.UPCOMING) {
+            val reason = when (match.status) {
+                MatchStatus.ONGOING -> "This match is already live. Joining is closed."
+                MatchStatus.COMPLETED -> "This match has already ended."
+                MatchStatus.CANCELLED -> "This match has been cancelled."
+                else -> "Joining is closed for this match."
+            }
+            return Result.failure(IllegalStateException(reason))
+        }
         if (match.isFull) {
             return Result.failure(IllegalStateException("All slots are already filled"))
         }
-        if (ign.trim().isEmpty()) {
-            return Result.failure(IllegalArgumentException("Please enter your in-game name (IGN)"))
+        if (entries.isEmpty()) {
+            return Result.failure(IllegalArgumentException("Please select at least one slot"))
         }
 
-        val fee = match.entryFee.toDouble()
-        if (user.wallet.total < fee) {
-            return Result.failure(IllegalStateException("Insufficient wallet balance. Add ₹${(fee - user.wallet.total).toInt()} more."))
+        val maxSlotsAllowed = when {
+            match.matchTypeLabel.contains("SQUAD", ignoreCase = true) ||
+                match.mode.contains("SQUAD", ignoreCase = true) ||
+                match.mode.contains("4V4", ignoreCase = true) -> 4
+            match.matchTypeLabel.contains("DUO", ignoreCase = true) ||
+                match.mode.contains("DUO", ignoreCase = true) ||
+                match.mode.contains("2V2", ignoreCase = true) -> 2
+            else -> 1
+        }
+        if (entries.size > maxSlotsAllowed) {
+            return Result.failure(IllegalArgumentException("You can book at most $maxSlotsAllowed slot(s) in this match"))
+        }
+
+        val takenSlots = match.players.map { it.slot }.toSet()
+        val seenSlots = mutableSetOf<Int>()
+        val cleanedEntries = mutableListOf<Pair<Int, String>>()
+        for ((slot, rawIgn) in entries.sortedBy { it.first }) {
+            val trimmedIgn = rawIgn.trim()
+            if (trimmedIgn.isEmpty()) {
+                return Result.failure(IllegalArgumentException("Please enter in-game name (IGN) for Slot #$slot"))
+            }
+            if (slot !in 1..match.maxPlayers) {
+                return Result.failure(IllegalArgumentException("Invalid slot #$slot"))
+            }
+            if (slot in takenSlots) {
+                return Result.failure(IllegalStateException("Slot #$slot is already taken"))
+            }
+            if (!seenSlots.add(slot)) {
+                return Result.failure(IllegalArgumentException("Duplicate slot #$slot selected"))
+            }
+            cleanedEntries.add(slot to trimmedIgn)
+        }
+
+        val totalFee = match.entryFee.toDouble() * cleanedEntries.size
+        if (user.wallet.total < totalFee) {
+            return Result.failure(IllegalStateException("Insufficient wallet balance. Add ₹${(totalFee - user.wallet.total).toInt()} more."))
         }
 
         // Deduct from deposit -> bonus -> winnings order
-        var remaining = fee
+        var remaining = totalFee
         val depositUsed = minOf(user.wallet.deposit, remaining)
         remaining -= depositUsed
         val bonusUsed = minOf(user.wallet.bonus, remaining)
@@ -116,13 +169,14 @@ class KhelGalliRepository {
             winnings = (user.wallet.winnings - winningsUsed).coerceAtLeast(0.0)
         )
 
-        val takenSlots = match.players.map { it.slot }.toSet()
-        val chosenSlot = preferredSlot?.takeIf { it in 1..match.maxPlayers && it !in takenSlots }
-            ?: (1..match.maxPlayers).first { it !in takenSlots }
+        val newSlots = cleanedEntries.mapIndexed { index, (slotNum, ignText) ->
+            val slotUsername = if (index == 0) user.username else "${user.username} (Friend $index)"
+            PlayerSlot(user.id, slotUsername, ignText, slotNum)
+        }
 
-        val newSlot = PlayerSlot(user.id, user.username, ign.trim(), chosenSlot)
+        val slotListLabel = cleanedEntries.joinToString(", ") { "#${it.first}" }
         val updatedUser = user.copy(
-            ign = ign.trim(),
+            ign = cleanedEntries.first().second,
             wallet = updatedWallet,
             stats = user.stats.copy(matchesPlayed = user.stats.matchesPlayed + 1)
         )
@@ -131,17 +185,17 @@ class KhelGalliRepository {
             id = "tx_${UUID.randomUUID().toString().take(8)}",
             userId = user.id,
             type = TransactionType.ENTRY,
-            amount = fee,
+            amount = totalFee,
             status = TransactionStatus.COMPLETED,
             title = "Joined Match #${match.matchNumber}",
-            subtitle = "${match.title} • Slot #$chosenSlot",
+            subtitle = "${match.title} • Slot $slotListLabel",
             timestampLabel = nowLabel()
         )
 
         val notif = AppNotification(
             id = "notif_${UUID.randomUUID().toString().take(8)}",
-            title = "Slot #$chosenSlot Confirmed!",
-            message = "You joined ${match.title} (${match.mode}). Room details appear before start.",
+            title = if (cleanedEntries.size == 1) "Slot $slotListLabel Confirmed!" else "${cleanedEntries.size} Slots Confirmed!",
+            message = "You joined ${match.title} (${match.mode}) — Slot $slotListLabel. Room details appear before start.",
             type = NotificationType.TOURNAMENT,
             timestampLabel = "Just now",
             isRead = false
@@ -152,13 +206,13 @@ class KhelGalliRepository {
                 currentUser = updatedUser,
                 allUsers = s.allUsers.map { if (it.id == updatedUser.id) updatedUser else it },
                 tournaments = s.tournaments.map { t ->
-                    if (t.id == matchId) t.copy(players = (t.players + newSlot).sortedBy { it.slot }) else t
+                    if (t.id == matchId) t.copy(players = (t.players + newSlots).sortedBy { it.slot }) else t
                 },
                 transactions = listOf(tx) + s.transactions,
                 notifications = listOf(notif) + s.notifications
             )
         }
-        return Result.success("Joined ${match.title} — Slot #$chosenSlot")
+        return Result.success("Joined ${match.title} — Slot $slotListLabel")
     }
 
     fun addMoney(amount: Double, gateway: String): Result<String> {
@@ -543,6 +597,24 @@ class KhelGalliRepository {
         return result
     }
 
+    fun loginWithEmail(email: String, password: String): AuthResult {
+        val store = authStore ?: return AuthResult.Error("Account storage unavailable.")
+        val result = store.authenticateByEmail(email, password)
+        if (result is AuthResult.Success) {
+            val user = result.user
+            _state.update { s ->
+                s.copy(
+                    isLoggedIn = true,
+                    hasRegisteredAccounts = true,
+                    currentUser = user,
+                    allUsers = s.allUsers.map { if (it.id == user.id) user else it }
+                        .let { list -> if (list.any { it.id == user.id }) list else listOf(user) + list }
+                )
+            }
+        }
+        return result
+    }
+
     fun loginWithPhone(phone: String, password: String): AuthResult {
         val store = authStore ?: return AuthResult.Error("Account storage unavailable.")
         val result = store.authenticate(phone, password)
@@ -564,6 +636,11 @@ class KhelGalliRepository {
     fun resetPassword(phone: String, email: String, newPassword: String): AuthResult {
         val store = authStore ?: return AuthResult.Error("Account storage unavailable.")
         return store.resetPassword(phone, email, newPassword)
+    }
+
+    fun changePassword(currentPassword: String, newPassword: String): AuthResult {
+        val store = authStore ?: return AuthResult.Error("Account storage unavailable.")
+        return store.changePassword(_state.value.currentUser.id, currentPassword, newPassword)
     }
 
     fun login(email: String, username: String? = null) {
@@ -766,11 +843,19 @@ class KhelGalliRepository {
 
     fun addOrUpdateMatchResult(matchId: String, rank: Int, username: String, ign: String, kills: Int, winnings: Int) {
         if (username.isBlank()) return
+        val safeWinnings = winnings.coerceAtLeast(0)
         _state.update { s ->
+            val target = s.tournaments.find { it.id == matchId } ?: return@update s
+            val otherTotal = target.results
+                .filterNot { it.rank == rank && it.username.equals(username, true) }
+                .sumOf { it.winnings.coerceAtLeast(0) }
+            if (otherTotal + safeWinnings > target.prizePool) {
+                return@update s
+            }
             val updatedMatches = s.tournaments.map { m ->
                 if (m.id == matchId) {
                     val filtered = m.results.filterNot { it.rank == rank && it.username.equals(username, true) }
-                    val row = MatchResultRow(rank, username.trim(), ign.trim().ifEmpty { username.trim() }, kills, winnings)
+                    val row = MatchResultRow(rank, username.trim(), ign.trim().ifEmpty { username.trim() }, kills, safeWinnings)
                     m.copy(
                         results = (filtered + row).sortedBy { it.rank },
                         status = MatchStatus.COMPLETED
@@ -801,6 +886,35 @@ class KhelGalliRepository {
         _state.update { s ->
             val item = AnnouncementItem("ann_${UUID.randomUUID().toString().take(6)}", text.trim(), true, nowLabel())
             s.copy(announcements = listOf(item) + s.announcements.map { it.copy(isActive = false) })
+        }
+    }
+
+    fun updateAnnouncement(id: String, text: String, setActive: Boolean = true) {
+        if (text.isBlank()) return
+        _state.update { s ->
+            s.copy(
+                announcements = s.announcements.map { ann ->
+                    when {
+                        ann.id == id -> ann.copy(text = text.trim(), isActive = if (setActive) true else ann.isActive, updatedLabel = nowLabel())
+                        setActive -> ann.copy(isActive = false)
+                        else -> ann
+                    }
+                }
+            )
+        }
+    }
+
+    fun toggleAnnouncementActive(id: String) {
+        _state.update { s ->
+            val target = s.announcements.find { it.id == id } ?: return@update s
+            val nextActive = !target.isActive
+            s.copy(
+                announcements = s.announcements.map { ann ->
+                    if (ann.id == id) ann.copy(isActive = nextActive, updatedLabel = nowLabel())
+                    else if (nextActive) ann.copy(isActive = false)
+                    else ann
+                }
+            )
         }
     }
 
@@ -1106,10 +1220,68 @@ class KhelGalliRepository {
     }
 
     fun addStaffMember(name: String, role: String, email: String, commissionRate: Int) {
-        if (name.isBlank()) return
-        val item = StaffMember("st_${UUID.randomUUID().toString().take(6)}", name.trim(), role.ifBlank { "Moderator" }, email.trim(), commissionRate.coerceIn(0, 50), 0, true)
+        if (name.isBlank() && email.isBlank()) return
+        val resolvedName = name.trim().ifBlank { email.trim().substringBefore("@").replaceFirstChar { it.uppercase() } }
+        val item = StaffMember("st_${UUID.randomUUID().toString().take(6)}", resolvedName, role.ifBlank { "Staff" }, email.trim(), commissionRate.coerceIn(0, 50), 0, true)
         _state.update { s -> s.copy(staffMembers = listOf(item) + s.staffMembers) }
-        logStaff("Added staff member: ${name.trim()}")
+        logStaff("Added staff member: $resolvedName")
+    }
+
+    fun addOrUpdateStaffMember(
+        id: String?,
+        name: String,
+        email: String,
+        permissions: Set<String>,
+        allowedCategories: Set<String>
+    ): Result<String> {
+        val cleanEmail = email.trim().lowercase()
+        if (cleanEmail.isBlank() || !cleanEmail.contains("@")) {
+            return Result.failure(IllegalArgumentException("Please enter a valid Gmail address."))
+        }
+        val existingUser = _state.value.allUsers.find { it.email.equals(cleanEmail, ignoreCase = true) }
+        val resolvedName = name.trim()
+            .ifBlank { existingUser?.username ?: cleanEmail.substringBefore("@").replaceFirstChar { it.uppercase() } }
+
+        var isUpdate = false
+        _state.update { s ->
+            val targetId = id ?: s.staffMembers.find { it.email.equals(cleanEmail, ignoreCase = true) }?.id
+            if (targetId != null) {
+                isUpdate = true
+                s.copy(
+                    staffMembers = s.staffMembers.map { st ->
+                        if (st.id == targetId) st.copy(
+                            name = resolvedName,
+                            email = cleanEmail,
+                            role = "staff",
+                            permissions = permissions,
+                            allowedCategories = allowedCategories,
+                            isActive = true
+                        ) else st
+                    }
+                )
+            } else {
+                val created = StaffMember(
+                    id = "st_${UUID.randomUUID().toString().take(6)}",
+                    name = resolvedName,
+                    role = "staff",
+                    email = cleanEmail,
+                    commissionRate = 5,
+                    totalEarned = 0,
+                    isActive = true,
+                    permissions = permissions,
+                    allowedCategories = allowedCategories
+                )
+                s.copy(staffMembers = listOf(created) + s.staffMembers)
+            }
+        }
+        logStaff(if (isUpdate) "Updated staff permissions: $resolvedName" else "Added staff: $resolvedName ($cleanEmail)")
+        return Result.success(if (isUpdate) "Staff updated for $resolvedName" else "Added $resolvedName as staff")
+    }
+
+    fun removeStaffMember(id: String) {
+        val removed = _state.value.staffMembers.find { it.id == id }
+        _state.update { s -> s.copy(staffMembers = s.staffMembers.filterNot { it.id == id }) }
+        if (removed != null) logStaff("Removed staff: ${removed.name}")
     }
 
     fun toggleStaffMember(id: String) {
@@ -1508,7 +1680,14 @@ class KhelGalliRepository {
             val prevByUser = target.results.associateBy { it.username.lowercase(Locale.ROOT) }
             val cleanRows = rows
                 .filter { it.username.isNotBlank() }
+                .map { it.copy(winnings = it.winnings.coerceAtLeast(0)) }
                 .sortedWith(compareBy({ if (it.rank > 0) it.rank else Int.MAX_VALUE }, { -it.winnings }, { -it.kills }))
+
+            val requestedTotalPrize = cleanRows.sumOf { it.winnings }
+            if (requestedTotalPrize > target.prizePool) {
+                totalCredited = -1
+                return@update s
+            }
 
             var updatedUsers = s.allUsers
             var updatedTxs = s.transactions

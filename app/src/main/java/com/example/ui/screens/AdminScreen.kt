@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.sp
 import com.example.data.KhelGalliDataState
 import com.example.ui.KhelGalliViewModel
 import com.example.ui.components.KhelGalliRefreshBox
+import com.example.ui.components.RefreshSkeletonVariant
 import com.example.ui.screens.admin.*
 import com.example.ui.theme.OutfitFontFamily
 
@@ -34,6 +35,36 @@ fun AdminScreen(
     onBack: () -> Unit
 ) {
     var activeSection by remember { mutableStateOf("Dashboard") }
+
+    val isOwnerAdmin = state.currentUser.isAdmin &&
+        com.example.data.AuthAccountStore.isAdminEmail(state.currentUser.email)
+    val staffRecord = if (!isOwnerAdmin) {
+        state.staffMembers.find { it.isActive && it.email.equals(state.currentUser.email, ignoreCase = true) }
+    } else null
+
+    val allowedSectionIds: Set<String>? = if (isOwnerAdmin) {
+        null
+    } else {
+        com.example.model.ADMIN_SECTION_PERMISSIONS
+            .filter { it.label in (staffRecord?.permissions ?: emptySet()) }
+            .map { it.sectionId }
+            .toSet()
+    }
+
+    val scopedState = remember(state, staffRecord, isOwnerAdmin) {
+        val allowedCats = staffRecord?.allowedCategories ?: emptySet()
+        if (isOwnerAdmin || allowedCats.isEmpty()) {
+            state
+        } else {
+            state.copy(
+                tournaments = state.tournaments.filter { m ->
+                    allowedCats.any { cat ->
+                        m.section.equals(cat, ignoreCase = true) || m.mode.equals(cat, ignoreCase = true)
+                    }
+                }
+            )
+        }
+    }
 
     BackHandler {
         if (activeSection != "Dashboard") {
@@ -83,7 +114,7 @@ fun AdminScreen(
                             color = Color.White
                         )
                         Text(
-                            text = "Admin Console",
+                            text = if (isOwnerAdmin) "Admin Console" else "Staff Console",
                             fontSize = 10.5.sp,
                             fontWeight = FontWeight.Medium,
                             color = Color.White.copy(alpha = 0.82f)
@@ -134,30 +165,37 @@ fun AdminScreen(
         KhelGalliRefreshBox(
             isRefreshing = isRefreshing,
             onRefresh = { vm.refresh() },
+            skeletonVariant = RefreshSkeletonVariant.GENERIC_CARDS,
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
         ) {
             when (activeSection) {
                 "Dashboard" -> AdminDashboardView(
-                    state = state,
+                    state = scopedState,
                     onRefresh = { vm.refresh() },
-                    onNavigateSection = { activeSection = it }
+                    allowedSectionIds = allowedSectionIds,
+                    onNavigateSection = { target ->
+                        if (allowedSectionIds == null || target in allowedSectionIds) {
+                            activeSection = target
+                        }
+                    }
                 )
 
-                // === Main Management (10 Tiles) ===
-                "Note Reviews" -> AdminNoteReviewsView(state, vm)
-                "Refunds" -> AdminRefundsView(state, vm)
+                // === Main Management ===
+                "Notice Board" -> AdminNoticeBoardView(state, vm)
+                "Note Reviews" -> AdminNoteReviewsView(scopedState, vm)
+                "Refunds" -> AdminRefundsView(scopedState, vm)
                 "Users" -> AdminUsersView(state, vm, onlyAdmins = false)
-                "Matches" -> AdminMatchesView(state, vm)
-                "Match History" -> AdminMatchHistoryView(state, vm)
+                "Matches" -> AdminMatchesView(scopedState, vm)
+                "Match History" -> AdminMatchHistoryView(scopedState, vm)
                 "Withdrawals" -> AdminOrdersView(state, vm, isWithdrawals = true)
                 "Transactions" -> AdminAllTransactionsView(state, vm)
                 "Categories" -> AdminGamesView(state, vm)
                 "Leaderboard" -> AdminLeaderboardManageView(state, vm)
-                "Results" -> AdminResultUpdateView(state, vm)
+                "Results" -> AdminResultUpdateView(scopedState, vm)
 
-                // === Settings & Offers (19 Tiles) ===
+                // === Settings & Offers ===
                 "Withdraw Methods" -> AdminPaymentMethodsView(state, vm, title = "Withdraw Methods", filterCategory = "Withdraw")
                 "Sliders" -> AdminHomeBannersView(state, vm)
                 "Home Modes" -> AdminHomeModesView(state, vm)
@@ -165,21 +203,21 @@ fun AdminScreen(
                 "Deposit Settings" -> AdminDepositSettingsView(state, vm)
                 "Referral Config" -> AdminReferralConfigView(state, vm)
                 "Support" -> AdminSupportView(state, vm)
-                "Finance Report" -> AdminFinanceReportView(state)
+                "Finance Report" -> AdminFinanceReportView(scopedState)
                 "Send Notification" -> AdminNotificationsView(state, vm)
-                "Change Password" -> AdminChangePasswordView(vm)
-                "Manage Staff" -> AdminStaffView(state, vm)
+                "Change Password" -> if (isOwnerAdmin) AdminChangePasswordView(vm) else AdminDashboardView(scopedState, { vm.refresh() }, allowedSectionIds) { activeSection = it }
+                "Manage Staff" -> if (isOwnerAdmin) AdminStaffView(state, vm) else AdminDashboardView(scopedState, { vm.refresh() }, allowedSectionIds) { activeSection = it }
                 "Play 1v1 Disputes" -> AdminDisputesView(state, vm)
-                "AI Admin Assistant" -> AdminOperationsDigestView(state, onNavigate = { activeSection = it })
-                "Staff Activity" -> AdminStaffActivityView(state)
-                "Staff Withdrawals" -> AdminStaffWithdrawalsView(state, vm)
-                "Staff Commissions" -> AdminStaffCommissionsView(state, vm)
+                "AI Admin Assistant" -> AdminOperationsDigestView(scopedState, onNavigate = { activeSection = it })
+                "Staff Activity" -> if (isOwnerAdmin) AdminStaffActivityView(state) else AdminDashboardView(scopedState, { vm.refresh() }, allowedSectionIds) { activeSection = it }
+                "Staff Withdrawals" -> if (isOwnerAdmin) AdminStaffWithdrawalsView(state, vm) else AdminDashboardView(scopedState, { vm.refresh() }, allowedSectionIds) { activeSection = it }
+                "Staff Commissions" -> if (isOwnerAdmin) AdminStaffCommissionsView(state, vm) else AdminDashboardView(scopedState, { vm.refresh() }, allowedSectionIds) { activeSection = it }
                 "Payment Gateways" -> AdminPaymentMethodsView(state, vm, title = "Payment Gateways", filterCategory = "Gateway")
                 "Player Badges" -> AdminPlayerBadgesView(state, vm)
                 "Android Notifications" -> AdminAndroidNotificationsView(state, vm)
-                "Room Alert Broadcast" -> AdminRoomAlertView(state, vm)
+                "Room Alert Broadcast" -> AdminRoomAlertView(scopedState, vm)
 
-                else -> AdminDashboardView(state, { vm.refresh() }) { activeSection = it }
+                else -> AdminDashboardView(scopedState, { vm.refresh() }, allowedSectionIds) { activeSection = it }
             }
         }
     }

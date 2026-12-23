@@ -176,47 +176,7 @@ fun AdminChangePasswordView(vm: KhelGalliViewModel) {
 
 @Composable
 fun AdminStaffView(state: KhelGalliDataState, vm: KhelGalliViewModel) {
-    var name by remember { mutableStateOf("") }
-    var role by remember { mutableStateOf("Moderator") }
-    var email by remember { mutableStateOf("") }
-    var comm by remember { mutableStateOf("5") }
-    LazyColumn(modifier = Modifier.fillMaxSize().background(AdminBackgroundBrush), contentPadding = PaddingValues(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item { AdminSectionHeader("Manage Staff", "${state.staffMembers.size} team members") }
-        item {
-            AdminWhiteCard(topAccentColor = AdminTeal) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(name, { name = it }, label = { Text("Full Name") }, colors = adminDarkFieldColors(), singleLine = true, modifier = Modifier.weight(1.2f))
-                    OutlinedTextField(comm, { comm = it.filter(Char::isDigit) }, label = { Text("Comm %") }, colors = adminDarkFieldColors(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.weight(0.6f))
-                }
-                Spacer(modifier = Modifier.height(6.dp))
-                OutlinedTextField(email, { email = it }, label = { Text("Email Address") }, colors = adminDarkFieldColors(), singleLine = true, modifier = Modifier.fillMaxWidth())
-                Spacer(modifier = Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("Moderator", "Room Manager", "Finance").forEach { r ->
-                        val active = role == r
-                        Box(modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(if (active) AdminTeal else AdminFieldBg).border(1.dp, if (active) AdminTeal else AdminCardBorder, RoundedCornerShape(8.dp)).clickable { role = r }.padding(horizontal = 10.dp, vertical = 6.dp)) {
-                            Text(r, fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = if (active) Color.White else AdminTextMuted)
-                        }
-                    }
-                }
-                Spacer(modifier = Modifier.height(8.dp))
-                Button(onClick = { vm.addStaffMember(name, role, email, comm.toIntOrNull() ?: 5); name = ""; email = "" }, enabled = name.isNotBlank(), colors = ButtonDefaults.buttonColors(containerColor = AdminTeal), modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp)) {
-                    Text("Add Staff Member", color = Color.White, fontWeight = FontWeight.Bold)
-                }
-            }
-        }
-        items(state.staffMembers, key = { it.id }) { st ->
-            AdminWhiteCard(topAccentColor = if (st.isActive) AdminTeal else AdminCardBorder) {
-                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(st.name, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp, color = AdminTextPrimary)
-                        Text("${st.role} • ${st.email} • ${st.commissionRate}% comm", fontSize = 11.sp, color = AdminTextMuted)
-                    }
-                    Switch(checked = st.isActive, onCheckedChange = { vm.toggleStaffMember(st.id) }, colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = AdminTeal))
-                }
-            }
-        }
-    }
+    AdminStaffManagementView(state = state, vm = vm)
 }
 
 @Composable

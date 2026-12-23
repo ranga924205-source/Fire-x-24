@@ -1,5 +1,12 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -14,6 +21,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -21,6 +29,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -40,6 +49,7 @@ import com.example.model.MatchStatus
 import com.example.ui.components.AnnouncementBar
 import com.example.ui.components.HeroBannerCarousel
 import com.example.ui.components.HomeHeader
+import com.example.ui.components.HomeShimmerSkeletonBody
 import com.example.ui.components.artworkResFor
 import com.example.ui.theme.*
 
@@ -58,29 +68,50 @@ fun HomeScreen(
     onOpenModeMatches: (String) -> Unit,
     onOpenEsportsCategory: (String) -> Unit,
     onOpenTournaments: () -> Unit,
+    onOpenMyContests: (MatchStatus?) -> Unit = { status ->
+        if (status != null) onOpenStatusMatches(status) else onOpenTournaments()
+    },
+    isRefreshing: Boolean = false,
     modifier: Modifier = Modifier
 ) {
-    LazyColumn(
+    val bodyOffsetDp by animateDpAsState(
+        targetValue = if (isRefreshing) 10.dp else 0.dp,
+        animationSpec = spring(dampingRatio = 0.80f, stiffness = 320f),
+        label = "home_body_settle_offset"
+    )
+
+    Column(
         modifier = modifier
             .fillMaxSize()
-            .background(Color(0xFFF3F5FA)),
-        contentPadding = PaddingValues(bottom = 36.dp)
+            .background(Color(0xFFF3F5FA))
     ) {
-        // 1. Clean White Top Header matching reference screenshot
-        item {
-            HomeHeader(
-                user = state.currentUser,
-                unreadCount = state.unreadNotificationCount,
-                onProfileClick = onOpenProfile,
-                onWalletClick = onOpenWallet,
-                onAddMoneyClick = onOpenAddMoney,
-                onSupportClick = onOpenSupport
-            )
-        }
+        // 1. Clean White Top Header stays pinned and razor-sharp during refresh
+        HomeHeader(
+            user = state.currentUser,
+            unreadCount = state.unreadNotificationCount,
+            onProfileClick = onOpenProfile,
+            onWalletClick = onOpenWallet,
+            onAddMoneyClick = onOpenAddMoney,
+            onSupportClick = onOpenSupport
+        )
 
-        // 2. Soft Blush Announcement Ticker (live-managed from Admin Panel)
-        val activeAnnouncement = state.announcements.firstOrNull { it.isActive }
-        if (activeAnnouncement != null) {
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+        ) {
+            // Real Home feed stays mounted at all times so images never flicker or reload harshly
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        translationY = bodyOffsetDp.toPx()
+                    },
+                contentPadding = PaddingValues(top = 4.dp, bottom = 36.dp)
+            ) {
+                // 2. Soft Blush Announcement Ticker (live-managed from Admin Panel)
+                val activeAnnouncement = state.announcements.firstOrNull { it.isActive }
+                if (activeAnnouncement != null) {
             item {
                 AnnouncementBar(
                     text = activeAnnouncement.text,
@@ -118,9 +149,10 @@ fun HomeScreen(
                     modifier = Modifier.weight(1f)
                 )
                 QuickActionTile(
-                    label = "Instagram",
-                    icon = Icons.Rounded.PhotoCamera,
-                    tag = "quick_instagram",
+                    label = "WhatsApp",
+                    icon = Icons.Rounded.Chat,
+                    drawableRes = R.drawable.ic_whatsapp,
+                    tag = "quick_whatsapp",
                     onClick = onOpenInstagram,
                     modifier = Modifier.weight(1f)
                 )
@@ -274,13 +306,14 @@ fun HomeScreen(
                         color = KgRedPrimary,
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
-                            .clickable(onClick = onOpenTournaments)
+                            .clickable { onOpenMyContests(null) }
                             .padding(horizontal = 8.dp, vertical = 6.dp)
                     )
                 }
 
                 Spacer(modifier = Modifier.height(12.dp))
 
+                val myJoinedMatches = state.tournaments.filter { it.id in state.joinedMatchIds }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -290,9 +323,9 @@ fun HomeScreen(
                         icon = Icons.Rounded.Bolt,
                         tint = KgRedPrimary,
                         bg = KgRedTintBg,
-                        count = state.tournaments.count { it.status == MatchStatus.ONGOING },
+                        count = myJoinedMatches.count { it.status == MatchStatus.ONGOING },
                         tag = "status_ongoing_card",
-                        onClick = { onOpenStatusMatches(MatchStatus.ONGOING) },
+                        onClick = { onOpenMyContests(MatchStatus.ONGOING) },
                         modifier = Modifier.weight(1f)
                     )
                     ContestStatusTile(
@@ -300,9 +333,9 @@ fun HomeScreen(
                         icon = Icons.Rounded.CalendarMonth,
                         tint = Color(0xFF0284C7),
                         bg = Color(0xFFF0F9FF),
-                        count = state.tournaments.count { it.status == MatchStatus.UPCOMING },
+                        count = myJoinedMatches.count { it.status == MatchStatus.UPCOMING },
                         tag = "status_upcoming_card",
-                        onClick = { onOpenStatusMatches(MatchStatus.UPCOMING) },
+                        onClick = { onOpenMyContests(MatchStatus.UPCOMING) },
                         modifier = Modifier.weight(1f)
                     )
                     ContestStatusTile(
@@ -310,12 +343,24 @@ fun HomeScreen(
                         icon = Icons.Rounded.CheckCircle,
                         tint = KgGreen,
                         bg = Color(0xFFF0FDF4),
-                        count = state.tournaments.count { it.status == MatchStatus.COMPLETED },
+                        count = myJoinedMatches.count { it.status == MatchStatus.COMPLETED },
                         tag = "status_completed_card",
-                        onClick = { onOpenStatusMatches(MatchStatus.COMPLETED) },
+                        onClick = { onOpenMyContests(MatchStatus.COMPLETED) },
                         modifier = Modifier.weight(1f)
                     )
                 }
+            }
+        }
+            }
+
+            // Silky crossfading shimmer skeleton overlay directly below the pinned header
+            androidx.compose.animation.AnimatedVisibility(
+                visible = isRefreshing,
+                enter = fadeIn(tween(durationMillis = 190, easing = FastOutSlowInEasing)),
+                exit = fadeOut(tween(durationMillis = 400, easing = FastOutSlowInEasing)),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                HomeShimmerSkeletonBody()
             }
         }
     }
@@ -327,7 +372,8 @@ private fun QuickActionTile(
     icon: ImageVector,
     tag: String,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    drawableRes: Int? = null
 ) {
     Column(
         modifier = modifier
@@ -349,12 +395,21 @@ private fun QuickActionTile(
                 .background(Brush.verticalGradient(listOf(KgRedBright, KgRedPrimary))),
             contentAlignment = Alignment.Center
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = label,
-                tint = KgWhite,
-                modifier = Modifier.size(26.dp)
-            )
+            if (drawableRes != null) {
+                Icon(
+                    painter = painterResource(drawableRes),
+                    contentDescription = label,
+                    tint = KgWhite,
+                    modifier = Modifier.size(26.dp)
+                )
+            } else {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = label,
+                    tint = KgWhite,
+                    modifier = Modifier.size(26.dp)
+                )
+            }
         }
         Spacer(modifier = Modifier.height(8.dp))
         Text(

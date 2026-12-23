@@ -22,6 +22,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.model.Page
@@ -129,7 +130,7 @@ fun KhelGalliApp(vm: KhelGalliViewModel = viewModel()) {
                     onSignUp = { first, last, user, phone, email, pass, promo ->
                         vm.signUp(first, last, user, phone, email, pass, promo)
                     },
-                    onSignIn = { phone, pass -> vm.signIn(phone, pass) },
+                    onSignIn = { email, pass -> vm.signIn(email, pass) },
                     onResetPassword = { phone, email, newPass ->
                         vm.resetPassword(phone, email, newPass)
                     }
@@ -147,7 +148,7 @@ fun KhelGalliApp(vm: KhelGalliViewModel = viewModel()) {
                         onOpenWallet = { vm.navigate(Page.WALLET) },
                         onOpenAddMoney = { vm.navigate(Page.ADD_MONEY) },
                         onOpenSupport = { vm.openSupport() },
-                        onOpenInstagram = { vm.showToast("Follow @khelgalli.official on Instagram") },
+                        onOpenInstagram = { vm.showToast("Join FIREx24 official WhatsApp channel!") },
                         onOpenYouTube = { vm.showToast("Subscribe to Khel Galli on YouTube") },
                         onOpenNotifications = { vm.openNotifications() },
                         onOpenRules = { vm.openRules(null) },
@@ -160,13 +161,18 @@ fun KhelGalliApp(vm: KhelGalliViewModel = viewModel()) {
                         onOpenEsportsCategory = { category ->
                             vm.navigate(Page.GAME_MODES, modeFilterId = category)
                         },
-                        onOpenTournaments = { vm.navigate(Page.TOURNAMENTS) }
+                        onOpenTournaments = { vm.navigate(Page.TOURNAMENTS) },
+                        onOpenMyContests = { status ->
+                            vm.navigate(Page.TOURNAMENTS, statusFilter = status, onlyJoined = true)
+                        },
+                        isRefreshing = isRefreshing
                     )
 
                     Page.TOURNAMENTS -> TournamentsScreen(
                         state = state,
                         initialStatus = current.statusFilter,
                         modeFilterId = current.modeFilterId,
+                        onlyJoined = current.onlyJoined,
                         onBack = { vm.navigateBack() },
                         onOpenDetails = { vm.navigate(Page.MATCH_DETAILS, matchId = it.id) },
                         onOpenJoin = { vm.navigate(Page.JOIN_MATCH, matchId = it.id) },
@@ -200,7 +206,9 @@ fun KhelGalliApp(vm: KhelGalliViewModel = viewModel()) {
                         state = state,
                         matchId = current.matchId,
                         onBack = { vm.navigateBack() },
-                        onConfirmJoin = { matchId, ign, slot -> vm.joinMatch(matchId, ign, slot) }
+                        onConfirmJoinSlots = { matchId, entries ->
+                            vm.joinMatchSlots(matchId, entries)
+                        }
                     )
 
                     Page.WALLET -> WalletScreen(
@@ -252,12 +260,14 @@ fun KhelGalliApp(vm: KhelGalliViewModel = viewModel()) {
                         onOpenWallet = { vm.navigate(Page.WALLET) },
                         onOpenAddMoney = { vm.navigate(Page.ADD_MONEY) },
                         onOpenProfileDetails = { vm.navigate(Page.PROFILE_DETAILS) },
-                        onOpenTournaments = { vm.navigate(Page.TOURNAMENTS) },
+                        onOpenTournaments = { vm.navigate(Page.TOURNAMENTS, onlyJoined = true) },
                         onOpenStats = { vm.navigate(Page.GAME_STATS) },
                         onOpenLeaderboard = { vm.navigate(Page.LEADERBOARD) },
                         onOpenSupport = { vm.openSupport() },
                         onOpenAdmin = {
-                            if (state.currentUser.isAdmin && com.example.data.AuthAccountStore.isAdminEmail(state.currentUser.email)) {
+                            val isOwner = state.currentUser.isAdmin && com.example.data.AuthAccountStore.isAdminEmail(state.currentUser.email)
+                            val isStaff = state.staffMembers.any { it.isActive && it.email.equals(state.currentUser.email, ignoreCase = true) }
+                            if (isOwner || isStaff) {
                                 vm.navigate(Page.ADMIN)
                             }
                         },
@@ -267,7 +277,9 @@ fun KhelGalliApp(vm: KhelGalliViewModel = viewModel()) {
                     Page.PROFILE_DETAILS -> ProfileDetailsScreen(
                         state = state,
                         onBack = { vm.navigateBack() },
-                        onSave = { u, p, ign -> vm.updateProfile(u, p, ign) }
+                        onChangePassword = { cur, newP, confP ->
+                            vm.changePassword(cur, newP, confP)
+                        }
                     )
 
                     Page.GAME_STATS -> GameStatsScreen(
@@ -276,7 +288,9 @@ fun KhelGalliApp(vm: KhelGalliViewModel = viewModel()) {
                     )
 
                     Page.ADMIN -> {
-                        if (state.currentUser.isAdmin && com.example.data.AuthAccountStore.isAdminEmail(state.currentUser.email)) {
+                        val isOwner = state.currentUser.isAdmin && com.example.data.AuthAccountStore.isAdminEmail(state.currentUser.email)
+                        val isStaff = state.staffMembers.any { it.isActive && it.email.equals(state.currentUser.email, ignoreCase = true) }
+                        if (isOwner || isStaff) {
                             AdminScreen(
                                 state = state,
                                 vm = vm,
@@ -293,7 +307,7 @@ fun KhelGalliApp(vm: KhelGalliViewModel = viewModel()) {
                         onSignUp = { first, last, user, phone, email, pass, promo ->
                             vm.signUp(first, last, user, phone, email, pass, promo)
                         },
-                        onSignIn = { phone, pass -> vm.signIn(phone, pass) },
+                        onSignIn = { email, pass -> vm.signIn(email, pass) },
                         onResetPassword = { phone, email, newPass ->
                             vm.resetPassword(phone, email, newPass)
                         }
@@ -301,9 +315,17 @@ fun KhelGalliApp(vm: KhelGalliViewModel = viewModel()) {
                     }
                 }
                 if (current.page in refreshablePages) {
+                    val skeletonVariant = when (current.page) {
+                        Page.HOME -> null // HomeScreen keeps its HomeHeader visible & shows HomeShimmerSkeletonBody below it
+                        Page.TOURNAMENTS -> RefreshSkeletonVariant.MATCH_LIST
+                        Page.GAME_MODES -> RefreshSkeletonVariant.MODE_GRID
+                        else -> RefreshSkeletonVariant.GENERIC_CARDS
+                    }
                     KhelGalliRefreshBox(
                         isRefreshing = isRefreshing,
                         onRefresh = { vm.refresh() },
+                        skeletonVariant = skeletonVariant,
+                        indicatorTopPadding = if (current.page == Page.HOME) 64.dp else 6.dp,
                         modifier = Modifier.fillMaxSize()
                     ) {
                         screenContent()
@@ -334,12 +356,14 @@ fun KhelGalliApp(vm: KhelGalliViewModel = viewModel()) {
             title = targetMatch?.title ?: "Khel Galli Fair Play Rules",
             rules = section.rules,
             onDismiss = { vm.closeRules() },
-            onAction = targetMatch?.let { m ->
+            onAction = targetMatch?.takeIf { m ->
+                m.id !in state.joinedMatchIds &&
+                    m.status == com.example.model.MatchStatus.UPCOMING &&
+                    !m.isFull
+            }?.let { m ->
                 {
                     vm.closeRules()
-                    if (m.id !in state.joinedMatchIds) {
-                        vm.navigate(Page.JOIN_MATCH, matchId = m.id)
-                    }
+                    vm.navigate(Page.JOIN_MATCH, matchId = m.id)
                 }
             },
             actionLabel = "Continue to Join"

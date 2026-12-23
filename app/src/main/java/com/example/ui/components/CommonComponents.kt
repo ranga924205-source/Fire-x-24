@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -23,6 +24,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
@@ -506,11 +508,10 @@ fun RulesDialog(
 
     Dialog(onDismissRequest = onDismiss) {
         Surface(
-            shape = RoundedCornerShape(28.dp),
-            color = KgSurface,
-            modifier = Modifier
-                .fillMaxWidth()
-                .border(1.dp, KgBorder, RoundedCornerShape(28.dp))
+            shape = RoundedCornerShape(20.dp),
+            color = KgWhite,
+            shadowElevation = 8.dp,
+            modifier = Modifier.fillMaxWidth()
         ) {
             Column(modifier = Modifier.padding(20.dp)) {
                 Row(
@@ -518,72 +519,51 @@ fun RulesDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(KgPurple.copy(alpha = 0.2f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(Icons.Rounded.Shield, contentDescription = null, tint = KgPurpleSoft)
-                        }
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Column {
-                            Text(
-                                text = "MATCH RULES",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontStyle = FontStyle.Italic,
-                                color = KgWhite
-                            )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Rules",
+                            fontFamily = OutfitFontFamily,
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = Color(0xFF0F172A)
+                        )
+                        if (title.isNotBlank()) {
+                            Spacer(modifier = Modifier.height(2.dp))
                             Text(
                                 text = title,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = KgTextMuted
+                                fontSize = 12.5.sp,
+                                color = Color(0xFF64748B)
                             )
                         }
                     }
                     IconButton(onClick = onDismiss) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Close rules", tint = KgTextMuted)
+                        Icon(
+                            Icons.Rounded.Close,
+                            contentDescription = "Close rules",
+                            tint = Color(0xFF475569)
+                        )
                     }
                 }
 
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(12.dp))
 
                 LazyColumn(
-                    modifier = Modifier.heightIn(max = 260.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    modifier = Modifier.heightIn(max = 320.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    items(rules) { rule ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(KgSurfaceCard)
-                                .padding(12.dp),
-                            verticalAlignment = Alignment.Top
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.CheckCircle,
-                                contentDescription = null,
-                                tint = KgEmerald,
-                                modifier = Modifier
-                                    .padding(top = 1.dp)
-                                    .size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = rule,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = KgTextSecondary,
-                                lineHeight = 16.sp
-                            )
-                        }
+                    items(rules.indices.toList(), key = { "dlg_rule_$it" }) { idx ->
+                        val cleanRule = rules[idx].trim().replace(Regex("^\\d+[.)]\\s*"), "")
+                        Text(
+                            text = "${idx + 1}. $cleanRule",
+                            fontSize = 14.sp,
+                            lineHeight = 21.sp,
+                            color = Color(0xFF1E293B)
+                        )
                     }
                 }
 
                 if (onAction != null) {
-                    Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(14.dp))
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -595,12 +575,12 @@ fun RulesDialog(
                         Checkbox(
                             checked = agreed,
                             onCheckedChange = { agreed = it },
-                            colors = CheckboxDefaults.colors(checkedColor = KgPurple)
+                            colors = CheckboxDefaults.colors(checkedColor = KgRedPrimary)
                         )
                         Text(
                             text = "I agree to follow all fair-play rules",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = KgTextSecondary
+                            fontSize = 13.sp,
+                            color = Color(0xFF334155)
                         )
                     }
                     Spacer(modifier = Modifier.height(8.dp))
@@ -612,21 +592,21 @@ fun RulesDialog(
                             .height(48.dp)
                             .testTag("rules_agree_button"),
                         shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = KgPurple)
+                        colors = ButtonDefaults.buttonColors(containerColor = KgRedPrimary)
                     ) {
-                        Text(actionLabel.uppercase(), fontWeight = FontWeight.Black)
+                        Text(actionLabel.uppercase(), fontWeight = FontWeight.ExtraBold, color = KgWhite)
                     }
                 } else {
-                    Spacer(modifier = Modifier.height(14.dp))
+                    Spacer(modifier = Modifier.height(16.dp))
                     Button(
                         onClick = onDismiss,
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(48.dp),
                         shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = KgPurple)
+                        colors = ButtonDefaults.buttonColors(containerColor = KgRedPrimary)
                     ) {
-                        Text("CLOSE RULES", fontWeight = FontWeight.Black)
+                        Text("CLOSE RULES", fontWeight = FontWeight.ExtraBold, color = KgWhite)
                     }
                 }
             }
@@ -896,83 +876,134 @@ fun ResultsDialog(
                 }
             }
 
-            // 2. Dark Slate Table Column Header (# | In-Game Name | Kills | Winning)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(Color(0xFF334155))
-                    .padding(horizontal = 14.dp, vertical = 13.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "#",
-                    color = KgWhite,
-                    fontSize = 13.5.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.width(38.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = "In-Game Name",
-                    color = KgWhite,
-                    fontSize = 13.5.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    modifier = Modifier.weight(1f)
-                )
-                Text(
-                    text = "Kills",
-                    color = KgWhite,
-                    fontSize = 13.5.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.width(60.dp)
-                )
-                Text(
-                    text = "Winning",
-                    color = KgWhite,
-                    fontSize = 13.5.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.width(78.dp)
-                )
-            }
+            val trimmedNote = remember(match.resultNote) { match.resultNote.trim() }
 
-            // 3. Clean White Results Rows with Crisp Hairline Dividers
-            if (sortedResults.isEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .background(KgWhite)
-                        .padding(32.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(
-                            imageVector = Icons.Rounded.EmojiEvents,
-                            contentDescription = null,
-                            tint = Color(0xFFCBD5E1),
-                            modifier = Modifier.size(48.dp)
-                        )
-                        Spacer(modifier = Modifier.height(10.dp))
+            // 2. Scrollable content: SPECIAL NOTES (if any) above results table
+            LazyColumn(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .background(Color(0xFFF8FAFC))
+                    .navigationBarsPadding()
+            ) {
+                if (trimmedNote.isNotEmpty()) {
+                    item(key = "special_notes") {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = KgWhite,
+                            shadowElevation = 2.dp,
+                            border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 14.dp)
+                                .testTag("results_special_notes_card")
+                        ) {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(KgRedPrimary)
+                                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "SPECIAL NOTES",
+                                        fontFamily = OutfitFontFamily,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = KgWhite,
+                                        letterSpacing = 0.6.sp
+                                    )
+                                }
+                                Text(
+                                    text = trimmedNote,
+                                    color = Color(0xFF0F172A),
+                                    fontSize = 14.5.sp,
+                                    lineHeight = 22.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(KgWhite)
+                                        .padding(horizontal = 16.dp, vertical = 14.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // 3. Dark Slate Table Column Header (# | In-Game Name | Kills | Winning)
+                item(key = "table_header") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Color(0xFF334155))
+                            .padding(horizontal = 14.dp, vertical = 13.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Text(
-                            text = "Results are being verified by admin.",
-                            color = KgTextMutedLight,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Medium,
-                            textAlign = TextAlign.Center
+                            text = "#",
+                            color = KgWhite,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.width(38.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "In-Game Name",
+                            color = KgWhite,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            text = "Kills",
+                            color = KgWhite,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.width(60.dp)
+                        )
+                        Text(
+                            text = "Winning",
+                            color = KgWhite,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.width(78.dp)
                         )
                     }
                 }
-            } else {
-                LazyColumn(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .background(KgWhite)
-                        .navigationBarsPadding()
-                ) {
+
+                // 4. Clean White Results Rows with Crisp Hairline Dividers
+                if (sortedResults.isEmpty()) {
+                    item(key = "empty_state") {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(KgWhite)
+                                .padding(horizontal = 32.dp, vertical = 56.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Icon(
+                                    imageVector = Icons.Rounded.EmojiEvents,
+                                    contentDescription = null,
+                                    tint = Color(0xFFCBD5E1),
+                                    modifier = Modifier.size(48.dp)
+                                )
+                                Spacer(modifier = Modifier.height(10.dp))
+                                Text(
+                                    text = "Results are being verified by admin.",
+                                    color = KgTextMutedLight,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                        }
+                    }
+                } else {
                     items(sortedResults, key = { "${it.rank}_${it.username}_${it.ign}" }) { row ->
                         Row(
                             modifier = Modifier
@@ -1204,24 +1235,126 @@ fun KhelGalliRefreshBox(
     isRefreshing: Boolean,
     onRefresh: () -> Unit,
     modifier: Modifier = Modifier,
+    skeletonVariant: RefreshSkeletonVariant? = null,
+    indicatorTopPadding: androidx.compose.ui.unit.Dp = 6.dp,
     content: @Composable BoxScope.() -> Unit
 ) {
     val refreshState = rememberPullToRefreshState()
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val density = androidx.compose.ui.platform.LocalDensity.current
+
+    LaunchedEffect(isRefreshing) {
+        if (isRefreshing) {
+            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+        }
+    }
+
+    val pullFraction = refreshState.distanceFraction.coerceIn(0f, 1.35f)
+    val indicatorVisible = isRefreshing || pullFraction > 0.04f
+    val indicatorScale by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = when {
+            isRefreshing -> 1f
+            pullFraction > 0.04f -> (0.55f + (pullFraction.coerceAtMost(1f) * 0.45f))
+            else -> 0.4f
+        },
+        animationSpec = androidx.compose.animation.core.spring(
+            dampingRatio = 0.72f,
+            stiffness = 380f
+        ),
+        label = "refresh_indicator_scale"
+    )
+    val indicatorAlpha by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (indicatorVisible) {
+            if (isRefreshing) 1f else (pullFraction * 1.4f).coerceIn(0f, 1f)
+        } else 0f,
+        animationSpec = androidx.compose.animation.core.tween(
+            durationMillis = if (isRefreshing) 160 else 220,
+            easing = androidx.compose.animation.core.FastOutSlowInEasing
+        ),
+        label = "refresh_indicator_alpha"
+    )
+    val targetOffsetDp = if (isRefreshing) {
+        indicatorTopPadding + 10.dp
+    } else {
+        indicatorTopPadding + ((pullFraction * 26f) - 18f).dp
+    }
+    val indicatorOffsetY by androidx.compose.animation.core.animateDpAsState(
+        targetValue = targetOffsetDp,
+        animationSpec = androidx.compose.animation.core.spring(
+            dampingRatio = 0.78f,
+            stiffness = 420f
+        ),
+        label = "refresh_indicator_offset"
+    )
+
     PullToRefreshBox(
         isRefreshing = isRefreshing,
         onRefresh = onRefresh,
         state = refreshState,
         modifier = modifier,
         indicator = {
-            PullToRefreshDefaults.Indicator(
-                state = refreshState,
-                isRefreshing = isRefreshing,
-                containerColor = KgWhite,
-                color = KgRedPrimary,
-                modifier = Modifier.align(Alignment.TopCenter)
-            )
-        },
-        content = content
-    )
+            if (indicatorAlpha > 0.01f) {
+                Surface(
+                    shape = CircleShape,
+                    color = KgWhite,
+                    shadowElevation = 8.dp,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .graphicsLayer {
+                            translationY = with(density) { indicatorOffsetY.toPx() }
+                            scaleX = indicatorScale
+                            scaleY = indicatorScale
+                            alpha = indicatorAlpha
+                        }
+                        .size(44.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                        if (isRefreshing) {
+                            CircularProgressIndicator(
+                                color = KgRedPrimary,
+                                trackColor = KgRedTintBg,
+                                strokeWidth = 3.dp,
+                                strokeCap = androidx.compose.ui.graphics.StrokeCap.Round,
+                                modifier = Modifier.size(24.dp)
+                            )
+                        } else {
+                            CircularProgressIndicator(
+                                progress = { pullFraction.coerceIn(0f, 1f) },
+                                color = KgRedPrimary,
+                                trackColor = KgRedTintBg,
+                                strokeWidth = 3.dp,
+                                strokeCap = androidx.compose.ui.graphics.StrokeCap.Round,
+                                modifier = Modifier
+                                    .size(24.dp)
+                                    .graphicsLayer { rotationZ = pullFraction * 240f }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    ) {
+        content()
+        if (skeletonVariant != null) {
+            androidx.compose.animation.AnimatedVisibility(
+                visible = isRefreshing,
+                enter = androidx.compose.animation.fadeIn(
+                    androidx.compose.animation.core.tween(
+                        durationMillis = 190,
+                        easing = androidx.compose.animation.core.FastOutSlowInEasing
+                    )
+                ),
+                exit = androidx.compose.animation.fadeOut(
+                    androidx.compose.animation.core.tween(
+                        durationMillis = 380,
+                        easing = androidx.compose.animation.core.FastOutSlowInEasing
+                    )
+                ),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                RefreshSkeletonOverlay(variant = skeletonVariant)
+            }
+        }
+    }
 }
 

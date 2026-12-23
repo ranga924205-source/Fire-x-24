@@ -79,7 +79,7 @@ fun AuthScreen(
         password: String,
         promoCode: String
     ) -> AuthResult,
-    onSignIn: (phone: String, password: String) -> AuthResult,
+    onSignIn: (email: String, password: String) -> AuthResult,
     onResetPassword: (phone: String, email: String, newPassword: String) -> AuthResult
 ) {
     var isSignUp by remember(startOnSignUp) { mutableStateOf(startOnSignUp) }
@@ -469,18 +469,19 @@ private fun SignUpForm(
 
 @Composable
 private fun LoginForm(
-    onSubmit: (phone: String, password: String) -> AuthResult,
+    onSubmit: (email: String, password: String) -> AuthResult,
     onForgotPassword: () -> Unit,
     onSwitchToSignUp: () -> Unit
 ) {
     val focusManager = LocalFocusManager.current
-    var phone by remember { mutableStateOf("") }
+    var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var showPassword by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
-    val isReady = remember(phone, password) {
-        AuthAccountStore.normalizePhone(phone).length == 10 && password.isNotEmpty()
+    val isReady = remember(email, password) {
+        val clean = email.trim()
+        clean.contains("@") && clean.contains(".") && password.isNotEmpty()
     }
 
     val buttonColor by animateColorAsState(
@@ -491,7 +492,7 @@ private fun LoginForm(
 
     fun attemptLogin() {
         focusManager.clearFocus()
-        val result = onSubmit(phone, password)
+        val result = onSubmit(email, password)
         if (result is AuthResult.Error) {
             errorMessage = result.message
         } else {
@@ -528,7 +529,7 @@ private fun LoginForm(
             )
             Spacer(modifier = Modifier.height(10.dp))
             Text(
-                text = "Sign in to keep your tournaments rolling.",
+                text = "Sign in with your Gmail to keep your tournaments rolling.",
                 fontFamily = InterFontFamily,
                 fontWeight = FontWeight.Normal,
                 fontSize = 14.5.sp,
@@ -540,20 +541,20 @@ private fun LoginForm(
         Spacer(modifier = Modifier.height(26.dp))
 
         AuthInputField(
-            value = phone,
+            value = email,
             onValueChange = {
-                phone = it.filter(Char::isDigit).take(10)
+                email = it.replace(" ", "")
                 errorMessage = null
             },
-            placeholder = "Phone Number",
-            leadingIcon = Icons.Rounded.Phone,
+            placeholder = "Gmail Address",
+            leadingIcon = Icons.Rounded.Email,
             keyboardOptions = KeyboardOptions(
-                keyboardType = KeyboardType.Phone,
+                keyboardType = KeyboardType.Email,
                 imeAction = ImeAction.Next
             ),
             modifier = Modifier
                 .fillMaxWidth()
-                .testTag("login_phone_input")
+                .testTag("login_email_input")
         )
 
         Spacer(modifier = Modifier.height(14.dp))
@@ -858,10 +859,18 @@ private fun ForgotPasswordDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "Verify your registered phone number and email to set a new password.",
+                    text = "Verify your registered Gmail and phone number to set a new password.",
                     fontFamily = InterFontFamily,
                     fontSize = 13.sp,
                     color = AuthSubtitleGray
+                )
+                AuthInputField(
+                    value = email,
+                    onValueChange = { email = it.replace(" ", ""); errorMsg = null },
+                    placeholder = "Registered Gmail",
+                    leadingIcon = Icons.Rounded.Email,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                    modifier = Modifier.fillMaxWidth()
                 )
                 AuthInputField(
                     value = phone,
@@ -870,14 +879,6 @@ private fun ForgotPasswordDialog(
                     leadingIcon = Icons.Rounded.Phone,
                     prefixText = "+91",
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                AuthInputField(
-                    value = email,
-                    onValueChange = { email = it; errorMsg = null },
-                    placeholder = "Registered Email",
-                    leadingIcon = Icons.Rounded.Email,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                     modifier = Modifier.fillMaxWidth()
                 )
                 AuthInputField(

@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -857,16 +858,52 @@ private fun MatchUploadResultDetailView(
 
                 Spacer(modifier = Modifier.height(14.dp))
 
+                val isOverPrizePool = remaining < 0
+                if (isOverPrizePool) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = Color(0xFFFFF1F2),
+                        border = BorderStroke(1.dp, Color(0xFFFECDD3)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 10.dp)
+                            .testTag("result_prize_limit_warning")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.ErrorOutline,
+                                contentDescription = "Prize limit exceeded",
+                                tint = KgRedPrimary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = "Total prize (₹$totalDistributed) exceeds Match Prize Pool (₹${match.prizePool}) by ₹${-remaining}. Reduce winnings to continue.",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(0xFF9F1239)
+                            )
+                        }
+                    }
+                }
+
                 // Green Submit Result & Distribute Prize Button
                 Button(
                     onClick = {
+                        if (isOverPrizePool) {
+                            vm.showToast("Total prize cannot exceed Match Prize Pool (₹${match.prizePool})!")
+                            return@Button
+                        }
                         val resultRows = drafts.map {
                             MatchResultRow(
                                 rank = it.rankText.toIntOrNull() ?: 0,
                                 username = it.username,
                                 ign = it.ign.ifBlank { it.username },
                                 kills = it.killsText.toIntOrNull() ?: 0,
-                                winnings = it.winningText.toIntOrNull() ?: 0
+                                winnings = (it.winningText.toIntOrNull() ?: 0).coerceAtLeast(0)
                             )
                         }
                         vm.submitBatchMatchResults(
@@ -876,10 +913,13 @@ private fun MatchUploadResultDetailView(
                             note = noteText
                         )
                     },
+                    enabled = !isOverPrizePool,
                     shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = Color(0xFF16A34A),
-                        contentColor = Color.White
+                        contentColor = Color.White,
+                        disabledContainerColor = Color(0xFFCBD5E1),
+                        disabledContentColor = Color(0xFF64748B)
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -887,7 +927,7 @@ private fun MatchUploadResultDetailView(
                         .testTag("submit_result_distribute_btn")
                 ) {
                     Text(
-                        text = "Submit Result & Distribute Prize",
+                        text = if (isOverPrizePool) "Exceeds Prize Pool (₹${match.prizePool})" else "Submit Result & Distribute Prize",
                         fontFamily = OutfitFontFamily,
                         fontSize = 14.5.sp,
                         fontWeight = FontWeight.ExtraBold

@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -21,15 +22,17 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.data.KhelGalliDataState
 import com.example.model.MatchStatus
 import com.example.model.Tournament
@@ -121,45 +124,28 @@ fun MatchDetailsScreen(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        // Circular Dark/Red KG Emblem Avatar
-                        Box(
+                        // Circular App Logo Photo
+                        Image(
+                            painter = painterResource(R.drawable.firex24_splash),
+                            contentDescription = "FIREx24 Logo",
+                            contentScale = ContentScale.Crop,
                             modifier = Modifier
                                 .size(50.dp)
                                 .clip(CircleShape)
-                                .background(Color(0xFF0A0B0E))
-                                .border(2.dp, KgRedPrimary, CircleShape),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text(
-                                    text = "KG",
-                                    color = KgWhite,
-                                    fontFamily = OutfitFontFamily,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    fontStyle = FontStyle.Italic,
-                                    fontSize = 16.sp,
-                                    lineHeight = 16.sp
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .width(18.dp)
-                                        .height(2.dp)
-                                        .clip(CircleShape)
-                                        .background(KgRedBright)
-                                )
-                            }
-                        }
+                                .background(Color.Black)
+                                .border(1.5.dp, KgRedPrimary, CircleShape)
+                        )
 
                         Spacer(modifier = Modifier.width(14.dp))
 
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "${match.mode} #${match.matchNumber}",
+                                text = match.title.ifBlank { "#${match.matchNumber}" },
                                 fontFamily = OutfitFontFamily,
                                 fontSize = 19.sp,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = Color(0xFF0F172A),
-                                maxLines = 1,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Spacer(modifier = Modifier.height(2.dp))
@@ -196,25 +182,25 @@ fun MatchDetailsScreen(
 
                     Spacer(modifier = Modifier.height(18.dp))
 
-                    // Prize | Per Kill | Entry 3-column stats
+                    // Prize | Per Kill | Entry 3-column stats (no prize pool popup on coin tap)
                     Row(modifier = Modifier.fillMaxWidth()) {
                         DetailCoinStat(
                             label = "Prize",
                             value = displayedPrize.toString(),
-                            onClick = { onOpenPrizePool(match) },
+                            onClick = null,
                             modifier = Modifier.weight(1f)
                         )
                         DetailCoinStat(
                             label = "Per Kill",
                             value = match.perKillAmount.toString(),
-                            onClick = { onOpenPrizePool(match) },
+                            onClick = null,
                             modifier = Modifier.weight(1f)
                         )
                         DetailCoinStat(
                             label = "Entry",
                             value = if (match.entryFee == 0) "FREE" else match.entryFee.toString(),
                             showCoin = match.entryFee > 0,
-                            onClick = {},
+                            onClick = null,
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -371,31 +357,46 @@ fun MatchDetailsScreen(
 
             // 6. Selected Tab Content (RULES or PLAYERS)
             if (activeTab == "RULES") {
-                items(sectionRules.indices.toList(), key = { "rule_$it" }) { idx ->
-                    Row(
+                item(key = "rules_card") {
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
+                            .shadow(
+                                elevation = 4.dp,
+                                shape = RoundedCornerShape(16.dp),
+                                ambientColor = Color.Black.copy(alpha = 0.05f),
+                                spotColor = Color.Black.copy(alpha = 0.05f)
+                            )
+                            .clip(RoundedCornerShape(16.dp))
                             .background(KgWhite)
-                            .border(1.dp, Color(0xFFE5E7EB), RoundedCornerShape(12.dp))
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.Top
+                            .padding(horizontal = 20.dp, vertical = 20.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.CheckCircle,
-                            contentDescription = null,
-                            tint = KgRedPrimary,
-                            modifier = Modifier
-                                .size(18.dp)
-                                .padding(top = 1.dp)
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
                         Text(
-                            text = sectionRules[idx],
-                            fontSize = 13.sp,
-                            lineHeight = 18.sp,
-                            color = Color(0xFF334155)
+                            text = "Rules",
+                            fontFamily = OutfitFontFamily,
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = Color(0xFF0F172A)
                         )
+                        if (sectionRules.isEmpty()) {
+                            Text(
+                                text = "No rules added for this match yet.",
+                                fontSize = 14.sp,
+                                color = Color(0xFF64748B)
+                            )
+                        } else {
+                            sectionRules.forEachIndexed { idx, rawRule ->
+                                val cleanRule = rawRule.trim().replace(Regex("^\\d+[.)]\\s*"), "")
+                                Text(
+                                    text = "${idx + 1}. $cleanRule",
+                                    fontSize = 14.5.sp,
+                                    lineHeight = 22.sp,
+                                    fontWeight = FontWeight.Normal,
+                                    color = Color(0xFF1E293B)
+                                )
+                            }
+                        }
                     }
                 }
             } else {
@@ -465,8 +466,8 @@ fun MatchDetailsScreen(
             item { Spacer(modifier = Modifier.height(12.dp)) }
         }
 
-        // Clean Bottom Action Bar when match is Completed, Joined, or Open to Join
-        if (match.status == MatchStatus.COMPLETED || isJoined || !match.isFull) {
+        // Clean Bottom Action Bar: Results for Completed, JOINED for Joined, JOIN only for Upcoming & not Full
+        if (match.status == MatchStatus.COMPLETED || isJoined || (match.status == MatchStatus.UPCOMING && !match.isFull)) {
             Surface(
                 color = KgWhite,
                 shadowElevation = 8.dp,
@@ -490,13 +491,31 @@ fun MatchDetailsScreen(
                             }
                         }
                         isJoined -> {
-                            Button(
-                                onClick = { onOpenIdPass(match) },
-                                shape = RoundedCornerShape(14.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0B84F3)),
-                                modifier = Modifier.fillMaxWidth().height(48.dp).testTag("view_room_creds_button")
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(Color(0xFF16A34A))
+                                    .testTag("view_room_creds_button"),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text("OPEN ROOM ID & PASSWORD", fontWeight = FontWeight.ExtraBold, color = KgWhite)
+                                Icon(
+                                    imageVector = Icons.Rounded.CheckCircle,
+                                    contentDescription = null,
+                                    tint = KgWhite,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "JOINED",
+                                    fontFamily = OutfitFontFamily,
+                                    fontSize = 14.5.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    letterSpacing = 0.6.sp,
+                                    color = KgWhite
+                                )
                             }
                         }
                         else -> {
@@ -565,13 +584,13 @@ private fun DetailCoinStat(
     label: String,
     value: String,
     showCoin: Boolean = true,
-    onClick: () -> Unit,
+    onClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(8.dp))
-            .clickable(onClick = onClick)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(vertical = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {

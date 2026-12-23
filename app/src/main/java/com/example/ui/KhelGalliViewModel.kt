@@ -63,7 +63,7 @@ class KhelGalliViewModel(application: Application) : AndroidViewModel(applicatio
         if (_isRefreshing.value) return
         viewModelScope.launch {
             _isRefreshing.value = true
-            delay(650)
+            delay(1150)
             repository.refreshData()
             _isRefreshing.value = false
         }
@@ -74,9 +74,10 @@ class KhelGalliViewModel(application: Application) : AndroidViewModel(applicatio
         matchId: String? = null,
         statusFilter: MatchStatus? = null,
         modeFilterId: String? = null,
-        clearToRoot: Boolean = false
+        clearToRoot: Boolean = false,
+        onlyJoined: Boolean = false
     ) {
-        val next = NavDestination(page, matchId, statusFilter, modeFilterId)
+        val next = NavDestination(page, matchId, statusFilter, modeFilterId, onlyJoined)
         _backStack.update { stack ->
             when {
                 clearToRoot || page == Page.HOME -> listOf(NavDestination(Page.HOME))
@@ -120,6 +121,21 @@ class KhelGalliViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun joinMatch(matchId: String, ign: String, slot: Int?): Boolean {
         val result = repository.joinMatch(matchId, ign, slot)
+        return result.fold(
+            onSuccess = { msg ->
+                showToast(msg)
+                navigateBack()
+                true
+            },
+            onFailure = { err ->
+                showToast(err.message ?: "Unable to join match")
+                false
+            }
+        )
+    }
+
+    fun joinMatchSlots(matchId: String, entries: List<Pair<Int, String>>): Boolean {
+        val result = repository.joinMatchSlots(matchId, entries)
         return result.fold(
             onSuccess = { msg ->
                 showToast(msg)
@@ -261,8 +277,8 @@ class KhelGalliViewModel(application: Application) : AndroidViewModel(applicatio
         return res
     }
 
-    fun signIn(phone: String, password: String): AuthResult {
-        val res = repository.loginWithPhone(phone, password)
+    fun signIn(email: String, password: String): AuthResult {
+        val res = repository.loginWithEmail(email, password)
         if (res is AuthResult.Success) {
             _backStack.value = listOf(NavDestination(Page.HOME))
             showToast("Welcome back, ${res.user.firstName.ifBlank { res.user.username }}!")
@@ -274,6 +290,17 @@ class KhelGalliViewModel(application: Application) : AndroidViewModel(applicatio
         val res = repository.resetPassword(phone, email, newPassword)
         if (res is AuthResult.Success) {
             showToast("Password updated! You can login now.")
+        }
+        return res
+    }
+
+    fun changePassword(currentPassword: String, newPassword: String, confirmPassword: String): AuthResult {
+        if (newPassword != confirmPassword) {
+            return AuthResult.Error("New password and confirm password do not match.")
+        }
+        val res = repository.changePassword(currentPassword, newPassword)
+        if (res is AuthResult.Success) {
+            showToast("Password updated successfully!")
         }
         return res
     }
@@ -353,18 +380,6 @@ class KhelGalliViewModel(application: Application) : AndroidViewModel(applicatio
     fun addOrUpdateMatchResult(matchId: String, rank: Int, username: String, ign: String, kills: Int, winnings: Int) {
         repository.addOrUpdateMatchResult(matchId, rank, username, ign, kills, winnings)
         showToast("Result saved & prize credited")
-    }
-    fun saveAnnouncement(text: String) {
-        repository.saveAnnouncement(text)
-        showToast("Announcement published live")
-    }
-    fun setActiveAnnouncement(id: String) {
-        repository.setActiveAnnouncement(id)
-        showToast("Active announcement updated")
-    }
-    fun deleteAnnouncement(id: String) {
-        repository.deleteAnnouncement(id)
-        showToast("Announcement deleted")
     }
     fun addHomeBanner(title: String, highlight: String, subtitle: String, badge: String) {
         repository.addHomeBanner(title, highlight, subtitle, badge)
@@ -504,9 +519,46 @@ class KhelGalliViewModel(application: Application) : AndroidViewModel(applicatio
         repository.addStaffMember(name, role, email, commissionRate)
         showToast("Staff member added")
     }
+    fun addOrUpdateStaffMember(
+        id: String?,
+        name: String,
+        email: String,
+        permissions: Set<String>,
+        allowedCategories: Set<String>
+    ): Boolean {
+        val res = repository.addOrUpdateStaffMember(id, name, email, permissions, allowedCategories)
+        return res.fold(
+            onSuccess = { msg -> showToast(msg); true },
+            onFailure = { err -> showToast(err.message ?: "Unable to save staff"); false }
+        )
+    }
+    fun removeStaffMember(id: String) {
+        repository.removeStaffMember(id)
+        showToast("Staff member removed")
+    }
     fun toggleStaffMember(id: String) {
         repository.toggleStaffMember(id)
         showToast("Staff status updated")
+    }
+    fun saveAnnouncement(text: String) {
+        repository.saveAnnouncement(text)
+        showToast("Notice board updated on Home!")
+    }
+    fun updateAnnouncement(id: String, text: String, setActive: Boolean = true) {
+        repository.updateAnnouncement(id, text, setActive)
+        showToast("Notice saved & live on Home!")
+    }
+    fun setActiveAnnouncement(id: String) {
+        repository.setActiveAnnouncement(id)
+        showToast("Active Home notice switched")
+    }
+    fun toggleAnnouncementActive(id: String) {
+        repository.toggleAnnouncementActive(id)
+        showToast("Notice visibility updated")
+    }
+    fun deleteAnnouncement(id: String) {
+        repository.deleteAnnouncement(id)
+        showToast("Notice deleted")
     }
     fun updateStaffCommission(id: String, rate: Int) {
         repository.updateStaffCommission(id, rate)
@@ -646,8 +698,11 @@ class KhelGalliViewModel(application: Application) : AndroidViewModel(applicatio
     ) {
         val totalCredited = repository.submitBatchMatchResults(matchId, rows, screenshots, note)
         showToast(
-            if (totalCredited > 0) "Result saved! ₹$totalCredited prize distributed"
-            else "Match result saved & marked Completed!"
+            when {
+                totalCredited < 0 -> "Total prize cannot exceed Match Prize Pool!"
+                totalCredited > 0 -> "Result saved! ₹$totalCredited prize distributed"
+                else -> "Match result saved & marked Completed!"
+            }
         )
     }
 }

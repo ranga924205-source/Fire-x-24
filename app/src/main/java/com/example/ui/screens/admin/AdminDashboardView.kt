@@ -26,6 +26,7 @@ private data class DashboardTileSpec(
 fun AdminDashboardView(
     state: KhelGalliDataState,
     onRefresh: () -> Unit,
+    allowedSectionIds: Set<String>? = null,
     onNavigateSection: (String) -> Unit
 ) {
     val pendingWithdraw = state.transactions.count {
@@ -38,6 +39,7 @@ fun AdminDashboardView(
     val pendingStaffWithdraw = state.staffWithdrawals.count { it.status == "Pending" }
 
     val mainManagementTiles = listOf(
+        DashboardTileSpec("Notice Board", "Notice Board", Icons.Rounded.Campaign, Color(0xFFEA580C)),
         DashboardTileSpec("Note Reviews", "Note Reviews", Icons.Rounded.Checklist, Color(0xFFEAB308), pendingNotes),
         DashboardTileSpec("Refunds", "Refunds", Icons.Rounded.Replay, Color(0xFFF59E0B), pendingRefunds),
         DashboardTileSpec("Users", "Users", Icons.Rounded.Groups, Color(0xFF3B82F6)),
@@ -48,7 +50,7 @@ fun AdminDashboardView(
         DashboardTileSpec("Categories", "Categories", Icons.Rounded.LocalOffer, Color(0xFF06B6D4)),
         DashboardTileSpec("Leaderboard", "Leaderboard", Icons.Rounded.BarChart, Color(0xFFF59E0B)),
         DashboardTileSpec("Results", "Results", Icons.Rounded.WorkspacePremium, Color(0xFFF97316))
-    )
+    ).filter { allowedSectionIds == null || it.id in allowedSectionIds }
 
     val settingsOfferTiles = listOf(
         DashboardTileSpec("Withdraw Methods", "Withdraw\nMethods", Icons.Rounded.Payments, Color(0xFF10B981)),
@@ -71,7 +73,7 @@ fun AdminDashboardView(
         DashboardTileSpec("Player Badges", "Player Badges", Icons.Rounded.WorkspacePremium, Color(0xFFF59E0B)),
         DashboardTileSpec("Android Notifications", "Android\nNotifications", Icons.Rounded.NotificationsActive, Color(0xFF65A30D)),
         DashboardTileSpec("Room Alert Broadcast", "Room Alert\nBroadcast", Icons.Rounded.RocketLaunch, Color(0xFFF97316))
-    )
+    ).filter { allowedSectionIds == null || it.id in allowedSectionIds }
 
     LazyColumn(
         modifier = Modifier

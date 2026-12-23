@@ -207,7 +207,8 @@ data class NavDestination(
     val page: Page,
     val matchId: String? = null,
     val statusFilter: MatchStatus? = null,
-    val modeFilterId: String? = null
+    val modeFilterId: String? = null,
+    val onlyJoined: Boolean = false
 )
 
 data class TopUpDeal(

@@ -38,6 +38,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.example.R
 import com.example.data.KhelGalliDataState
 import com.example.model.MatchStatus
 import com.example.model.Tournament
@@ -49,6 +50,7 @@ fun TournamentsScreen(
     state: KhelGalliDataState,
     initialStatus: MatchStatus?,
     modeFilterId: String?,
+    onlyJoined: Boolean = false,
     onBack: () -> Unit,
     onOpenDetails: (Tournament) -> Unit,
     onOpenJoin: (Tournament) -> Unit,
@@ -59,24 +61,41 @@ fun TournamentsScreen(
 ) {
     BackHandler(onBack = onBack)
 
-    var selectedStatus by remember(initialStatus) {
-        mutableStateOf(initialStatus ?: MatchStatus.UPCOMING)
-    }
     val isCategoryFilter = modeFilterId?.startsWith("category:") == true
     val categoryName = if (isCategoryFilter) modeFilterId?.removePrefix("category:") else null
     val selectedModeTitle = when {
+        onlyJoined -> "MY CONTESTS"
         categoryName != null -> if (categoryName.equals("Battle Royale", ignoreCase = true)) "FULL MAP" else categoryName.uppercase()
         else -> state.gameModes.find { it.id == modeFilterId }?.title?.uppercase()
     }
 
-    val matchingModeList = remember(state.tournaments, modeFilterId) {
+    val matchingModeList = remember(state.tournaments, state.joinedMatchIds, modeFilterId, onlyJoined) {
         state.tournaments.filter { m ->
-            when {
+            val modeMatches = when {
                 modeFilterId == null -> true
                 categoryName != null -> m.section.equals(categoryName, ignoreCase = true)
                 else -> m.modeId == modeFilterId
             }
+            val joinedMatches = if (onlyJoined) m.id in state.joinedMatchIds else true
+            modeMatches && joinedMatches
         }
+    }
+
+    val resolvedInitialStatus = remember(initialStatus, onlyJoined, matchingModeList) {
+        when {
+            initialStatus != null -> initialStatus
+            onlyJoined -> when {
+                matchingModeList.any { it.status == MatchStatus.ONGOING } -> MatchStatus.ONGOING
+                matchingModeList.any { it.status == MatchStatus.UPCOMING } -> MatchStatus.UPCOMING
+                matchingModeList.any { it.status == MatchStatus.COMPLETED } -> MatchStatus.COMPLETED
+                else -> MatchStatus.UPCOMING
+            }
+            else -> MatchStatus.UPCOMING
+        }
+    }
+
+    var selectedStatus by remember(initialStatus, onlyJoined) {
+        mutableStateOf(resolvedInitialStatus)
     }
 
     val liveCount = remember(matchingModeList) { matchingModeList.count { it.status == MatchStatus.ONGOING } }
@@ -203,7 +222,11 @@ fun TournamentsScreen(
                     }
                     Spacer(modifier = Modifier.height(14.dp))
                     Text(
-                        text = "No ${selectedStatus.label.lowercase()} matches right now",
+                        text = if (onlyJoined) {
+                            "No joined ${selectedStatus.label.lowercase()} matches"
+                        } else {
+                            "No ${selectedStatus.label.lowercase()} matches right now"
+                        },
                         fontFamily = OutfitFontFamily,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.ExtraBold,
@@ -211,7 +234,11 @@ fun TournamentsScreen(
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "Check another tab or pull down to refresh.",
+                        text = if (onlyJoined) {
+                            "Join an upcoming match to track it here."
+                        } else {
+                            "Check another tab or pull down to refresh."
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = KgTextMutedLight
                     )
@@ -230,9 +257,7 @@ fun TournamentsScreen(
                         isJoined = isJoined,
                         onCardClick = { onOpenDetails(match) },
                         onJoinClick = { onOpenJoin(match) },
-                        onPrizeClick = { onOpenPrizePool(match) },
                         onRulesClick = { onOpenRules(match) },
-                        onIdPassClick = { onOpenIdPass(match) },
                         onResultsClick = { onOpenResults(match) }
                     )
                 }
@@ -305,9 +330,7 @@ private fun ScreenshotMatchCard(
     isJoined: Boolean,
     onCardClick: () -> Unit,
     onJoinClick: () -> Unit,
-    onPrizeClick: () -> Unit,
     onRulesClick: () -> Unit,
-    onIdPassClick: () -> Unit,
     onResultsClick: () -> Unit
 ) {
     val progress = if (match.maxPlayers > 0) {
@@ -322,6 +345,9 @@ private fun ScreenshotMatchCard(
         }
     }
 
+    val isCompleted = match.status == MatchStatus.COMPLETED
+    val isLive = match.status == MatchStatus.ONGOING
+    val cardTap = if (isCompleted) onResultsClick else onCardClick
     val displayedPrizePool = if (match.prizePool > 0) match.prizePool else match.perKillAmount * match.maxPlayers
 
     Column(
@@ -340,16 +366,16 @@ private fun ScreenshotMatchCard(
                 color = if (isJoined) Color(0xFF16A34A) else Color(0xFFE5E7EB),
                 shape = RoundedCornerShape(20.dp)
             )
-            .clickable(onClick = onCardClick)
+            .clickable(onClick = cardTap)
             .testTag("tournament_card_${match.id}")
     ) {
-        // 1. Edge-to-Edge Dramatic Red Esports Tournament Banner with Embedded Rules Graphic
+        // 1. Edge-to-Edge Match Banner: show raw custom photo with ZERO overlays when uploaded
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(176.dp)
                 .background(Color(0xFF120305))
-                .clickable(onClick = onCardClick)
+                .clickable(onClick = cardTap)
         ) {
             if (match.bannerImageUrl.isNotBlank()) {
                 AsyncImage(
@@ -359,18 +385,6 @@ private fun ScreenshotMatchCard(
                     filterQuality = FilterQuality.High,
                     modifier = Modifier.fillMaxSize()
                 )
-                // Keep left side fully clear and only a light scrim on right for text readability
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.horizontalGradient(
-                                0.0f to Color.Transparent,
-                                0.42f to Color.Black.copy(alpha = 0.16f),
-                                1.0f to Color.Black.copy(alpha = 0.60f)
-                            )
-                        )
-                )
             } else {
                 Image(
                     painter = painterResource(artworkResFor(match.artworkKey)),
@@ -378,7 +392,7 @@ private fun ScreenshotMatchCard(
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
                 )
-                // Rich crimson-black gradient heavier on the right so rules overlay reads razor-sharp
+                // Rich crimson-black gradient heavier on the right so default rules overlay reads razor-sharp
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -390,101 +404,101 @@ private fun ScreenshotMatchCard(
                             )
                         )
                 )
-            }
 
-            // Top-left FREE FIRE micro tag
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(10.dp)
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(Color.Black.copy(alpha = 0.65f))
-                    .border(0.8.dp, KgWhite.copy(alpha = 0.3f), RoundedCornerShape(4.dp))
-                    .padding(horizontal = 6.dp, vertical = 2.dp)
-            ) {
-                Text(
-                    text = "FREE FIRE",
-                    color = KgWhite,
-                    fontSize = 8.5.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    letterSpacing = 0.5.sp
-                )
-            }
-
-            // Right Side: Tournament Title + Rules Box matching screenshot
-            Column(
-                modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .fillMaxWidth(0.66f)
-                    .padding(top = 8.dp, end = 10.dp, bottom = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(5.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.Top
+                // Top-left FREE FIRE micro tag (only on default built-in artwork)
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(10.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(Color.Black.copy(alpha = 0.65f))
+                        .border(0.8.dp, KgWhite.copy(alpha = 0.3f), RoundedCornerShape(4.dp))
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = match.section.uppercase(),
-                            style = TextStyle(
-                                fontFamily = OutfitFontFamily,
-                                fontSize = 18.sp,
-                                fontWeight = FontWeight.Black,
-                                fontStyle = FontStyle.Italic,
-                                color = Color(0xFFFFD8D8),
-                                shadow = Shadow(Color(0xFFDC2626), Offset(0f, 2f), 8f)
-                            ),
-                            lineHeight = 18.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = "— TOURNAMENT —",
-                            color = KgWhite,
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            letterSpacing = 1.sp
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(4.dp))
-                    // Mini KG logo mark at top-right of banner
-                    Box(
-                        modifier = Modifier
-                            .size(30.dp)
-                            .clip(CircleShape)
-                            .background(Color.Black)
-                            .border(1.5.dp, KgRedBright, CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "KG",
-                            color = KgWhite,
-                            fontFamily = OutfitFontFamily,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            fontStyle = FontStyle.Italic
-                        )
-                    }
+                    Text(
+                        text = "FREE FIRE",
+                        color = KgWhite,
+                        fontSize = 8.5.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 0.5.sp
+                    )
                 }
 
-                // Red-bordered Compact Rules List inside Banner
+                // Right Side: Tournament Title + Rules Box (only on default built-in artwork)
                 Column(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(Color(0xFF1A0507).copy(alpha = 0.85f))
-                        .border(1.dp, Color(0xFFDC2626).copy(alpha = 0.75f), RoundedCornerShape(8.dp))
-                        .clickable { onRulesClick() }
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.5.dp)
+                        .align(Alignment.CenterEnd)
+                        .fillMaxWidth(0.66f)
+                        .padding(top = 8.dp, end = 10.dp, bottom = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
-                    BannerRuleLine(Icons.Rounded.Schedule, "IDP TIME - EXACTLY AT MATCH TIME")
-                    BannerRuleLine(Icons.Rounded.PlayArrow, "START TIME - AFTER 5 MINS OF IDP")
-                    BannerRuleLine(Icons.Rounded.Group, "MINIMUM LEVEL - 40 LVL")
-                    BannerRuleLine(Icons.Rounded.Warning, "UNFAIR PRACTICES - INVITING")
-                    BannerRuleLine(Icons.Rounded.Block, "UNREGISTERED LEADS TO BAN")
-                    BannerRuleLine(Icons.Rounded.Close, "BANNED ITEMS IN RULES")
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = match.section.uppercase(),
+                                style = TextStyle(
+                                    fontFamily = OutfitFontFamily,
+                                    fontSize = 18.sp,
+                                    fontWeight = FontWeight.Black,
+                                    fontStyle = FontStyle.Italic,
+                                    color = Color(0xFFFFD8D8),
+                                    shadow = Shadow(Color(0xFFDC2626), Offset(0f, 2f), 8f)
+                                ),
+                                lineHeight = 18.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "— TOURNAMENT —",
+                                color = KgWhite,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                letterSpacing = 1.sp
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(4.dp))
+                        // Mini KG logo mark at top-right of banner
+                        Box(
+                            modifier = Modifier
+                                .size(30.dp)
+                                .clip(CircleShape)
+                                .background(Color.Black)
+                                .border(1.5.dp, KgRedBright, CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "KG",
+                                color = KgWhite,
+                                fontFamily = OutfitFontFamily,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontStyle = FontStyle.Italic
+                            )
+                        }
+                    }
+
+                    // Red-bordered Compact Rules List inside Banner
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xFF1A0507).copy(alpha = 0.85f))
+                            .border(1.dp, Color(0xFFDC2626).copy(alpha = 0.75f), RoundedCornerShape(8.dp))
+                            .clickable { if (isCompleted) onResultsClick() else onRulesClick() }
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.5.dp)
+                    ) {
+                        BannerRuleLine(Icons.Rounded.Schedule, "IDP TIME - EXACTLY AT MATCH TIME")
+                        BannerRuleLine(Icons.Rounded.PlayArrow, "START TIME - AFTER 5 MINS OF IDP")
+                        BannerRuleLine(Icons.Rounded.Group, "MINIMUM LEVEL - 40 LVL")
+                        BannerRuleLine(Icons.Rounded.Warning, "UNFAIR PRACTICES - INVITING")
+                        BannerRuleLine(Icons.Rounded.Block, "UNREGISTERED LEADS TO BAN")
+                        BannerRuleLine(Icons.Rounded.Close, "BANNED ITEMS IN RULES")
+                    }
                 }
             }
         }
@@ -500,37 +514,20 @@ private fun ScreenshotMatchCard(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(
+                Image(
+                    painter = painterResource(R.drawable.firex24_splash),
+                    contentDescription = "FIREx24 Logo",
+                    contentScale = ContentScale.Crop,
                     modifier = Modifier
                         .size(44.dp)
                         .clip(CircleShape)
-                        .background(Color(0xFF0A0B0E))
-                        .border(2.dp, KgRedPrimary, CircleShape),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            text = "KG",
-                            color = KgWhite,
-                            fontFamily = OutfitFontFamily,
-                            fontWeight = FontWeight.ExtraBold,
-                            fontStyle = FontStyle.Italic,
-                            fontSize = 14.sp,
-                            lineHeight = 14.sp
-                        )
-                        Box(
-                            modifier = Modifier
-                                .width(16.dp)
-                                .height(2.dp)
-                                .clip(CircleShape)
-                                .background(KgRedBright)
-                        )
-                    }
-                }
+                        .background(Color.Black)
+                        .border(1.5.dp, KgRedPrimary, CircleShape)
+                )
                 Spacer(modifier = Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "${match.mode} #${match.matchNumber}",
+                        text = match.title.ifBlank { "#${match.matchNumber}" },
                         fontFamily = OutfitFontFamily,
                         fontSize = 16.5.sp,
                         fontWeight = FontWeight.ExtraBold,
@@ -546,18 +543,27 @@ private fun ScreenshotMatchCard(
                         color = Color(0xFF64748B)
                     )
                 }
-                if (isJoined) {
-                    Box(
+                if (isLive) {
+                    Row(
                         modifier = Modifier
                             .clip(RoundedCornerShape(50))
-                            .background(Color(0xFFDCFCE7))
-                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                            .background(Color(0xFFFEE2E2))
+                            .padding(horizontal = 9.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFFDC2626))
+                        )
                         Text(
-                            text = "JOINED",
-                            color = Color(0xFF15803D),
-                            fontSize = 9.5.sp,
-                            fontWeight = FontWeight.ExtraBold
+                            text = "LIVE",
+                            color = Color(0xFFDC2626),
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = 0.5.sp
                         )
                     }
                 }
@@ -565,25 +571,25 @@ private fun ScreenshotMatchCard(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // 3. Stats Row 1: PRIZE POOL | PER KILL | ENTRY FEE
+            // 3. Stats Row 1: PRIZE POOL | PER KILL | ENTRY FEE (no prize pool popup on coin tap)
             Row(modifier = Modifier.fillMaxWidth()) {
                 CoinStatColumn(
                     label = "PRIZE POOL",
                     value = displayedPrizePool.toString(),
-                    onClick = onPrizeClick,
+                    onClick = if (isCompleted) onResultsClick else null,
                     modifier = Modifier.weight(1f)
                 )
                 CoinStatColumn(
                     label = "PER KILL",
                     value = match.perKillAmount.toString(),
-                    onClick = onPrizeClick,
+                    onClick = if (isCompleted) onResultsClick else null,
                     modifier = Modifier.weight(1f)
                 )
                 CoinStatColumn(
                     label = "ENTRY FEE",
                     value = if (match.entryFee == 0) "FREE" else match.entryFee.toString(),
                     showCoin = match.entryFee > 0,
-                    onClick = onCardClick,
+                    onClick = if (isCompleted) onResultsClick else null,
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -641,33 +647,40 @@ private fun ScreenshotMatchCard(
                     }
                 }
 
-                // Pill Button: FULL / JOIN / ID & PASS / RESULT
-                val (btnText, btnBg, btnAction, enabled) = when {
-                    match.status == MatchStatus.COMPLETED -> Quad("RESULT", Color(0xFF16A34A), onResultsClick, true)
-                    isJoined -> Quad("ID & PASS", Color(0xFF0B84F3), onIdPassClick, true)
-                    match.isFull -> Quad("FULL", Color(0xFFB4BCC8), onCardClick, false)
+                // Pill Button: RESULT / JOINED / FULL / JOIN (hidden when Live or Cancelled and not joined)
+                val buttonSpec: Quad<String, Color, (() -> Unit)?, Boolean>? = when {
+                    isCompleted -> Quad("RESULT", Color(0xFF16A34A), onResultsClick, true)
+                    isJoined -> Quad("JOINED", Color(0xFF16A34A), null, false)
+                    isLive || match.status == MatchStatus.CANCELLED -> null
+                    match.isFull -> Quad("FULL", Color(0xFFB4BCC8), null, false)
                     else -> Quad("JOIN", Color(0xFFDF292D), onJoinClick, true)
                 }
 
-                Box(
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .defaultMinSize(minWidth = 92.dp, minHeight = 46.dp)
-                        .clip(RoundedCornerShape(50))
-                        .background(btnBg)
-                        .clickable(enabled = enabled, onClick = btnAction)
-                        .padding(horizontal = 20.dp, vertical = 12.dp)
-                        .testTag("join_button_${match.id}"),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = btnText,
-                        fontFamily = OutfitFontFamily,
-                        color = KgWhite,
-                        fontSize = 13.5.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = 0.6.sp
-                    )
+                if (buttonSpec != null) {
+                    val (btnText, btnBg, btnAction, enabled) = buttonSpec
+                    Box(
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .defaultMinSize(minWidth = 96.dp, minHeight = 46.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(btnBg)
+                            .then(
+                                if (enabled && btnAction != null) Modifier.clickable(onClick = btnAction)
+                                else Modifier
+                            )
+                            .padding(horizontal = 20.dp, vertical = 12.dp)
+                            .testTag("join_button_${match.id}"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = btnText,
+                            fontFamily = OutfitFontFamily,
+                            color = KgWhite,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = 0.6.sp
+                        )
+                    }
                 }
             }
         }
@@ -703,13 +716,13 @@ private fun CoinStatColumn(
     label: String,
     value: String,
     showCoin: Boolean = true,
-    onClick: () -> Unit,
+    onClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(8.dp))
-            .clickable(onClick = onClick)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(vertical = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
