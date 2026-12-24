@@ -569,13 +569,14 @@ fun AdminAndroidNotificationsView(state: KhelGalliDataState, vm: KhelGalliViewMo
 @Composable
 fun AdminRoomAlertView(state: KhelGalliDataState, vm: KhelGalliViewModel) {
     LazyColumn(modifier = Modifier.fillMaxSize().background(AdminBackgroundBrush), contentPadding = PaddingValues(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item { AdminSectionHeader("Room Alert Broadcast", "One-tap send Room ID & Pass to players") }
+        item { AdminSectionHeader("Room Alert Broadcast", "One-tap send Room ID & Pass to joined players only") }
         items(state.tournaments, key = { it.id }) { m ->
             AdminWhiteCard(topAccentColor = AdminCoral) {
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text("#${m.matchNumber} ${m.title}", fontWeight = FontWeight.ExtraBold, fontSize = 13.5.sp, color = AdminTextPrimary)
-                        Text(if (m.roomId.isNotBlank()) "Room: ${m.roomId} | Pass: ${m.roomPassword}" else "Starts: ${m.timeLabel}", fontSize = 11.sp, color = AdminTextMuted)
+                        val meta = if (m.roomId.isNotBlank()) "Room: ${m.roomId} | Pass: ${m.roomPassword}" else "Starts: ${m.timeLabel}"
+                        Text("$meta • ${m.playersCount} joined", fontSize = 11.sp, color = AdminTextMuted)
                     }
                     Button(onClick = { vm.broadcastRoomAlert(m) }, colors = ButtonDefaults.buttonColors(containerColor = AdminCoral), shape = RoundedCornerShape(50), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)) {
                         Icon(Icons.Rounded.RocketLaunch, contentDescription = null, modifier = Modifier.size(15.dp))

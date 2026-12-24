@@ -189,7 +189,7 @@ fun AdminScreen(
                 "Note Reviews" -> AdminNoteReviewsView(scopedState, vm)
                 "Refunds" -> AdminRefundsView(scopedState, vm)
                 "Users" -> AdminUsersView(state, vm, onlyAdmins = false)
-                "Matches" -> AdminMatchesView(scopedState, vm)
+                "Matches" -> AdminMatchesView(scopedState, vm, isOwnerAdmin = isOwnerAdmin)
                 "Match History" -> AdminMatchHistoryView(scopedState, vm)
                 "Withdrawals" -> AdminOrdersView(state, vm, isWithdrawals = true)
                 "Transactions" -> AdminAllTransactionsView(state, vm)

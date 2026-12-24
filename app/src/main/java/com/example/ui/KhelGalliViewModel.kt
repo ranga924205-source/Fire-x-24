@@ -1,13 +1,22 @@
 package com.example.ui
 
 import android.app.Application
+import android.content.Context
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.AuthAccountStore
 import com.example.data.AuthResult
+import com.example.data.FirebaseSyncRepository
 import com.example.data.KhelGalliDataState
 import com.example.data.KhelGalliRepository
 import com.example.model.*
+import com.example.notifications.FireX24MessagingService
+import com.google.firebase.auth.FirebaseUser
+import com.google.firebase.messaging.FirebaseMessaging
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -32,13 +41,30 @@ data class ModalUiState(
 class KhelGalliViewModel(application: Application) : AndroidViewModel(application) {
     private val repository = KhelGalliRepository()
     private val authStore = AuthAccountStore(application.applicationContext)
+    private val notifPrefs = application.applicationContext.getSharedPreferences(
+        "firex24_notif_prefs",
+        Context.MODE_PRIVATE
+    )
+    private val firebaseSync: FirebaseSyncRepository? = try {
+        FirebaseSyncRepository()
+    } catch (_: Exception) {
+        null
+    }
+    private var firestoreSyncJobs: List<Job> = emptyList()
     val dataState: StateFlow<KhelGalliDataState> = repository.state
+
+    private val _authLoading = MutableStateFlow(false)
+    val authLoading: StateFlow<Boolean> = _authLoading.asStateFlow()
+
+    private val _authError = MutableStateFlow<String?>(null)
+    val authError: StateFlow<String?> = _authError.asStateFlow()
 
     private val _backStack = MutableStateFlow(listOf(NavDestination(Page.HOME)))
     val backStack: StateFlow<List<NavDestination>> = _backStack.asStateFlow()
 
     init {
         repository.attachAuthStore(authStore)
+        subscribeToBroadcastTopic()
         viewModelScope.launch {
             repository.state
                 .map { it.isLoggedIn to it.currentUser }
@@ -49,6 +75,348 @@ class KhelGalliViewModel(application: Application) : AndroidViewModel(applicatio
                     }
                 }
         }
+        firebaseSync?.currentFirebaseUser?.let { existingUser ->
+            val initialVerifiedAdmin =
+                existingUser.isEmailVerified && AuthAccountStore.isAdminEmail(existingUser.email.orEmpty())
+            startFirestoreListeners(existingUser.uid, initialVerifiedAdmin)
+            syncCurrentFcmToken(existingUser.uid)
+            viewModelScope.launch {
+                val verifiedNow = firebaseSync.refreshVerificationStatus(existingUser)
+                val refreshedUser = firebaseSync.currentFirebaseUser ?: existingUser
+                val emailNow = refreshedUser.email.orEmpty()
+                val isVerifiedAdminNow = verifiedNow && AuthAccountStore.isAdminEmail(emailNow)
+                val res = firebaseSync.ensureUserProfileExists(refreshedUser)
+                res.onSuccess { profile ->
+                    repository.applyFirebaseUser(profile, isVerifiedAdminNow, fallbackEmail = emailNow)
+                }
+                if (isVerifiedAdminNow != initialVerifiedAdmin) {
+                    startFirestoreListeners(refreshedUser.uid, isVerifiedAdminNow)
+                }
+            }
+        }
+    }
+
+    fun clearAuthError() {
+        _authError.value = null
+    }
+
+    fun signUpWithFirebaseEmail(
+        firstName: String,
+        lastName: String,
+        username: String,
+        phone: String,
+        email: String,
+        password: String
+    ) {
+        if (_authLoading.value) return
+        val sync = firebaseSync ?: run {
+            _authError.value = "Firebase is unavailable right now."
+            return
+        }
+        viewModelScope.launch {
+            _authError.value = null
+            _authLoading.value = true
+            val res = sync.createAccountWithEmail(firstName, lastName, username, phone, email, password)
+            res.fold(
+                onSuccess = { (fbUser, profile) ->
+                    val isVerifiedAdmin =
+                        fbUser.isEmailVerified && AuthAccountStore.isAdminEmail(fbUser.email.orEmpty())
+                    repository.applyFirebaseUser(profile, isVerifiedAdmin)
+                    startFirestoreListeners(fbUser.uid, isVerifiedAdmin)
+                    syncCurrentFcmToken(fbUser.uid)
+                    subscribeToBroadcastTopic()
+                    _backStack.value = listOf(NavDestination(Page.HOME))
+                    val msg = if (AuthAccountStore.isAdminEmail(profile.email) && !fbUser.isEmailVerified) {
+                        "Account created! Verify your email to unlock Admin cloud sync."
+                    } else {
+                        "Account created! Welcome to FireX24, ${profile.firstName.ifBlank { profile.username }}!"
+                    }
+                    showToast(msg)
+                },
+                onFailure = { err ->
+                    _authError.value = err.message ?: "Sign up failed. Please try again."
+                }
+            )
+            _authLoading.value = false
+        }
+    }
+
+    fun signInWithFirebaseEmail(email: String, password: String) {
+        if (_authLoading.value) return
+        val sync = firebaseSync ?: run {
+            _authError.value = "Firebase is unavailable right now."
+            return
+        }
+        viewModelScope.launch {
+            _authError.value = null
+            _authLoading.value = true
+            val res = sync.signInWithEmail(email, password)
+            res.fold(
+                onSuccess = { (fbUser, profile) ->
+                    val isVerifiedAdmin =
+                        fbUser.isEmailVerified && AuthAccountStore.isAdminEmail(fbUser.email.orEmpty())
+                    repository.applyFirebaseUser(profile, isVerifiedAdmin, fallbackEmail = fbUser.email.orEmpty())
+                    startFirestoreListeners(fbUser.uid, isVerifiedAdmin)
+                    syncCurrentFcmToken(fbUser.uid)
+                    subscribeToBroadcastTopic()
+                    _backStack.value = listOf(NavDestination(Page.HOME))
+                    val msg = if (AuthAccountStore.isAdminEmail(fbUser.email.orEmpty()) && !fbUser.isEmailVerified) {
+                        "Verify your Gmail link, then tap Profile → Verify Email for Admin Panel."
+                    } else {
+                        "Welcome back, ${profile.firstName.ifBlank { profile.username }}!"
+                    }
+                    showToast(msg)
+                },
+                onFailure = { err ->
+                    _authError.value = err.message ?: "Login failed. Please try again."
+                }
+            )
+            _authLoading.value = false
+        }
+    }
+
+    fun refreshAdminVerification() {
+        val sync = firebaseSync ?: run {
+            showToast("Firebase is unavailable right now.")
+            return
+        }
+        val fbUser = sync.currentFirebaseUser ?: run {
+            showToast("Please login with your admin email first.")
+            return
+        }
+        viewModelScope.launch {
+            val verifiedNow = sync.refreshVerificationStatus(fbUser)
+            val refreshed = sync.currentFirebaseUser ?: fbUser
+            val emailNow = refreshed.email.orEmpty()
+            val isVerifiedAdminNow = verifiedNow && AuthAccountStore.isAdminEmail(emailNow)
+            val res = sync.ensureUserProfileExists(refreshed)
+            res.onSuccess { profile ->
+                repository.applyFirebaseUser(profile, isVerifiedAdminNow, fallbackEmail = emailNow)
+            }
+            if (isVerifiedAdminNow) {
+                startFirestoreListeners(refreshed.uid, true)
+                showToast("Email verified! Admin Panel unlocked.")
+            } else {
+                val resent = sync.resendEmailVerification()
+                if (resent.isSuccess) {
+                    showToast("Email not verified yet. Fresh link sent to $emailNow.")
+                } else {
+                    showToast("Email not verified yet. Click the link in Gmail, then tap again.")
+                }
+            }
+        }
+    }
+
+    fun sendPasswordResetEmail(email: String, onComplete: (Result<Unit>) -> Unit) {
+        val sync = firebaseSync ?: run {
+            onComplete(Result.failure(IllegalStateException("Firebase is unavailable right now.")))
+            return
+        }
+        viewModelScope.launch {
+            val res = sync.sendPasswordResetEmail(email)
+            if (res.isSuccess) {
+                showToast("Password reset link sent to $email")
+            }
+            onComplete(res)
+        }
+    }
+
+    private fun subscribeToBroadcastTopic() {
+        try {
+            FirebaseMessaging.getInstance().subscribeToTopic("firex24_all")
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun syncCurrentFcmToken(uid: String) {
+        val sync = firebaseSync ?: return
+        try {
+            FirebaseMessaging.getInstance().token.addOnSuccessListener { token ->
+                if (!token.isNullOrBlank()) {
+                    viewModelScope.launch { sync.saveFcmToken(uid, token) }
+                }
+            }
+        } catch (_: Exception) {
+            // Will retry on next launch / token refresh
+        }
+    }
+
+    private fun startFirestoreListeners(uid: String, isVerifiedAdmin: Boolean) {
+        stopFirestoreListeners()
+        val sync = firebaseSync ?: return
+        val profileJob = viewModelScope.launch {
+            sync.observeUserProfile(uid).collect { remote ->
+                if (remote != null) {
+                    val emailFallback = sync.currentFirebaseUser?.email.orEmpty()
+                    val verifiedNow = sync.currentFirebaseUser?.isEmailVerified == true
+                    val adminNow = isVerifiedAdmin || (verifiedNow && AuthAccountStore.isAdminEmail(emailFallback))
+                    repository.applyFirebaseUser(remote, adminNow, fallbackEmail = emailFallback)
+                }
+            }
+        }
+        val configJob = viewModelScope.launch {
+            sync.observeAppConfig().collect { remote ->
+                if (remote != null) {
+                    repository.applyRemoteAppConfig(remote)
+                }
+            }
+        }
+        val announcementJob = viewModelScope.launch {
+            sync.observeAnnouncements().collect { items ->
+                repository.applyRemoteAnnouncements(items)
+            }
+        }
+        val broadcastJob = viewModelScope.launch {
+            var isFirstSnapshot = true
+            val dateFmt = SimpleDateFormat("dd MMM, hh:mm a", Locale.getDefault())
+            sync.observeBroadcastNotifications().collect { remoteList ->
+                if (remoteList.isEmpty()) return@collect
+                val mappedWithTime = remoteList.map { fs ->
+                    val rawType = fs.type.trim()
+                    val typeToken = rawType.substringBefore(":").uppercase()
+                    val parsedSeverity = rawType.substringAfter(":", "").lowercase().ifBlank {
+                        when (typeToken) {
+                            "ROOM_CREDS" -> "success"
+                            "ALERT", "FAIRPLAY" -> "warning"
+                            else -> "info"
+                        }
+                    }
+                    val typeEnum = runCatching { NotificationType.valueOf(typeToken) }
+                        .getOrDefault(NotificationType.GENERAL)
+                    val millis = fs.createdAt?.toDate()?.time ?: 0L
+                    val label = if (millis > 0L) dateFmt.format(Date(millis)) else "Just now"
+                    val rawMsg = fs.message
+                    val extractedLink = rawMsg.lineSequence()
+                        .firstOrNull { it.trim().startsWith("Link:", ignoreCase = true) }
+                        ?.substringAfter(":")?.trim().orEmpty()
+                    val cleanMsg = if (extractedLink.isNotEmpty()) {
+                        rawMsg.lineSequence()
+                            .filterNot { it.trim().startsWith("Link:", ignoreCase = true) }
+                            .joinToString("\n").trim()
+                    } else rawMsg
+                    val notif = AppNotification(
+                        id = fs.id,
+                        title = fs.title,
+                        message = cleanMsg,
+                        type = typeEnum,
+                        timestampLabel = label,
+                        isRead = false,
+                        targetMatchId = fs.targetMatchId,
+                        targetUserIds = fs.targetUserIds,
+                        targetUserEmails = fs.targetUserEmails,
+                        severity = parsedSeverity,
+                        link = extractedLink
+                    )
+                    notif to millis
+                }
+                repository.mergeBroadcastNotifications(mappedWithTime.map { it.first })
+
+                val currentState = repository.state.value
+                val currentUser = currentState.currentUser
+                val joinedIds = currentState.joinedMatchIds
+                val eligible = mappedWithTime.filter { (notif, _) ->
+                    notif.isVisibleTo(currentUser, joinedIds, extraUserId = uid)
+                }
+
+                val lastSeenMs = notifPrefs.getLong(KEY_LAST_SEEN_BROADCAST_MS, 0L)
+                val newestEligibleMs = eligible.maxOfOrNull { it.second } ?: 0L
+
+                if (isFirstSnapshot) {
+                    isFirstSnapshot = false
+                    if (lastSeenMs == 0L && newestEligibleMs > 0L) {
+                        notifPrefs.edit().putLong(KEY_LAST_SEEN_BROADCAST_MS, newestEligibleMs).apply()
+                    } else {
+                        val unseen = eligible
+                            .filter { (n, ms) -> ms > lastSeenMs && n.title.isNotBlank() }
+                            .sortedBy { it.second }
+                            .takeLast(5)
+                        unseen.forEach { (n, _) ->
+                            FireX24MessagingService.showLocalNotification(
+                                getApplication(),
+                                n.title,
+                                n.message,
+                                n.id.hashCode()
+                            )
+                        }
+                        if (unseen.isNotEmpty() && newestEligibleMs > lastSeenMs) {
+                            notifPrefs.edit().putLong(KEY_LAST_SEEN_BROADCAST_MS, newestEligibleMs).apply()
+                        }
+                    }
+                } else {
+                    val unseen = eligible
+                        .filter { (n, ms) -> ms > lastSeenMs && n.title.isNotBlank() }
+                        .sortedBy { it.second }
+                        .takeLast(5)
+                    unseen.forEach { (n, _) ->
+                        FireX24MessagingService.showLocalNotification(
+                            getApplication(),
+                            n.title,
+                            n.message,
+                            n.id.hashCode()
+                        )
+                    }
+                    if (unseen.isNotEmpty() && newestEligibleMs > lastSeenMs) {
+                        notifPrefs.edit().putLong(KEY_LAST_SEEN_BROADCAST_MS, newestEligibleMs).apply()
+                    }
+                }
+            }
+        }
+        val tournamentsJob = viewModelScope.launch {
+            sync.observeTournaments().collect { remoteList ->
+                repository.applyRemoteTournaments(remoteList)
+            }
+        }
+        val refundsJob = viewModelScope.launch {
+            sync.observeRefunds().collect { remoteList ->
+                repository.applyRemoteRefunds(remoteList)
+            }
+        }
+        firestoreSyncJobs = listOf(profileJob, configJob, announcementJob, broadcastJob, tournamentsJob, refundsJob)
+    }
+
+    private fun isOwnerAdmin(): Boolean {
+        val user = repository.state.value.currentUser
+        return user.isAdmin && AuthAccountStore.isAdminEmail(user.email)
+    }
+
+    private fun syncMatchAsync(match: Tournament?) {
+        val target = match ?: return
+        val sync = firebaseSync?.takeIf { it.currentFirebaseUser != null } ?: return
+        viewModelScope.launch {
+            sync.syncTournament(target)
+        }
+    }
+
+    private fun syncRefundAsync(refund: RefundItem?) {
+        val target = refund ?: return
+        val sync = firebaseSync?.takeIf { it.currentFirebaseUser != null } ?: return
+        viewModelScope.launch {
+            sync.createRefundRemote(target)
+        }
+    }
+
+    private fun deleteMatchRemoteAsync(matchId: String) {
+        val sync = firebaseSync?.takeIf { it.currentFirebaseUser != null } ?: return
+        viewModelScope.launch {
+            sync.deleteTournamentRemote(matchId)
+        }
+    }
+
+    fun refundMatchPlayer(matchId: String, userId: String, username: String) {
+        val (updatedMatch, createdRefund) = repository.refundMatchPlayer(matchId, userId, username)
+        if (createdRefund == null) {
+            showToast("Already refunded or match not found")
+            return
+        }
+        syncMatchAsync(updatedMatch)
+        syncRefundAsync(createdRefund)
+        val amt = createdRefund.amount.toInt()
+        showToast("₹$amt refunded to ${createdRefund.username}'s Deposit wallet & logged in Refunds!")
+    }
+
+    private fun stopFirestoreListeners() {
+        firestoreSyncJobs.forEach { it.cancel() }
+        firestoreSyncJobs = emptyList()
     }
 
     private val _modals = MutableStateFlow(ModalUiState())
@@ -126,6 +494,7 @@ class KhelGalliViewModel(application: Application) : AndroidViewModel(applicatio
         val result = repository.joinMatch(matchId, ign, slot)
         return result.fold(
             onSuccess = { msg ->
+                syncMatchAsync(repository.getTournamentById(matchId))
                 showToast(msg)
                 navigateBack()
                 true
@@ -141,6 +510,7 @@ class KhelGalliViewModel(application: Application) : AndroidViewModel(applicatio
         val result = repository.joinMatchSlots(matchId, entries)
         return result.fold(
             onSuccess = { msg ->
+                syncMatchAsync(repository.getTournamentById(matchId))
                 showToast(msg)
                 navigateBack()
                 true
@@ -156,6 +526,16 @@ class KhelGalliViewModel(application: Application) : AndroidViewModel(applicatio
         val result = repository.addMoney(amount, gateway)
         return result.fold(
             onSuccess = { msg ->
+                firebaseSync?.takeIf { it.currentFirebaseUser != null }?.let { sync ->
+                    viewModelScope.launch {
+                        sync.createPendingWalletRequest(
+                            type = "DEPOSIT",
+                            amount = amount,
+                            method = gateway,
+                            title = "Wallet Deposit"
+                        )
+                    }
+                }
                 showToast(msg)
                 navigateBack()
                 true
@@ -179,6 +559,17 @@ class KhelGalliViewModel(application: Application) : AndroidViewModel(applicatio
         val result = repository.requestWithdraw(amount, upiId)
         return result.fold(
             onSuccess = { msg ->
+                firebaseSync?.takeIf { it.currentFirebaseUser != null }?.let { sync ->
+                    viewModelScope.launch {
+                        sync.createPendingWalletRequest(
+                            type = "WITHDRAW",
+                            amount = amount,
+                            method = "UPI",
+                            title = "Withdrawal Request",
+                            note = upiId
+                        )
+                    }
+                }
                 showToast(msg)
                 navigateBack()
                 true
@@ -192,22 +583,139 @@ class KhelGalliViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun updateProfile(username: String, phone: String, ign: String) {
         repository.updateProfile(username, phone, ign)
+        firebaseSync?.takeIf { it.currentFirebaseUser != null }?.let { sync ->
+            viewModelScope.launch { sync.updateOwnProfile(username, phone, ign) }
+        }
         showToast("Profile saved successfully")
         navigateBack()
     }
 
-    fun sendNotification(title: String, message: String, type: NotificationType) {
-        repository.sendNotification(title, message, type)
-        showToast("Notification broadcast sent")
+    fun sendNotification(
+        title: String,
+        message: String,
+        type: NotificationType,
+        severity: String = "info",
+        link: String = "",
+        selectedUserIds: List<String> = emptyList(),
+        selectedUserEmails: List<String> = emptyList()
+    ) {
+        if (title.isBlank() || message.isBlank()) return
+        val cleanTitle = title.trim()
+        val cleanMessage = message.trim()
+        val cleanLink = link.trim()
+        val cleanSeverity = severity.trim().lowercase().ifBlank { "info" }
+        val isTargeted = selectedUserIds.isNotEmpty() || selectedUserEmails.isNotEmpty()
+        val targetMatchTag = if (isTargeted) "selected_users" else ""
+        val outgoingMsg = if (cleanLink.isNotEmpty()) "$cleanMessage\nLink: $cleanLink" else cleanMessage
+        val encodedType = "${type.name}:$cleanSeverity"
+
+        repository.sendNotification(
+            title = cleanTitle,
+            message = cleanMessage,
+            type = type,
+            targetMatchId = targetMatchTag,
+            targetUserIds = selectedUserIds,
+            targetUserEmails = selectedUserEmails,
+            severity = cleanSeverity,
+            link = cleanLink
+        )
+        val sync = firebaseSync
+        if (sync != null && sync.currentFirebaseUser != null) {
+            viewModelScope.launch {
+                val res = sync.sendBroadcastNotification(
+                    title = cleanTitle,
+                    message = outgoingMsg,
+                    type = encodedType,
+                    targetMatchId = targetMatchTag,
+                    targetUserIds = selectedUserIds,
+                    targetUserEmails = selectedUserEmails
+                )
+                res.fold(
+                    onSuccess = {
+                        if (isTargeted) {
+                            val count = maxOf(selectedUserIds.size, selectedUserEmails.size)
+                            showToast("Notification + Push sent to $count selected user(s)!")
+                        } else {
+                            showToast("Broadcast sent live to all FireX24 users!")
+                        }
+                    },
+                    onFailure = { err ->
+                        showToast("Saved locally. Cloud send failed: ${err.message ?: "Check Firestore rules"}")
+                    }
+                )
+            }
+        } else {
+            showToast("Saved locally (sign in with Admin Firebase account to broadcast)")
+        }
+    }
+
+    private fun sendTargetedRoomNotification(
+        match: Tournament,
+        title: String,
+        message: String,
+        emptyPlayersToast: String
+    ) {
+        val (targetUserIds, targetUserEmails) = repository.getRoomNotificationTargets(match.id)
+        if (targetUserIds.isEmpty() && targetUserEmails.isEmpty()) {
+            showToast(emptyPlayersToast)
+            return
+        }
+        val sync = firebaseSync
+        if (sync != null && sync.currentFirebaseUser != null) {
+            viewModelScope.launch {
+                val res = sync.sendBroadcastNotification(
+                    title = title,
+                    message = message,
+                    type = NotificationType.ROOM_CREDS.name,
+                    targetMatchId = match.id,
+                    targetUserIds = targetUserIds,
+                    targetUserEmails = targetUserEmails
+                )
+                res.fold(
+                    onSuccess = {
+                        showToast("Room ID & Pass sent to ${targetUserIds.size} joined player(s)!")
+                    },
+                    onFailure = { err ->
+                        showToast("Room saved locally. Cloud send failed: ${err.message ?: "Update Firestore rules"}")
+                    }
+                )
+            }
+        } else {
+            showToast("Room ID & Pass queued for ${targetUserIds.size} joined player(s)!")
+        }
     }
 
     fun updateRoomCreds(matchId: String, roomId: String, roomPassword: String) {
-        repository.updateRoomCreds(matchId, roomId, roomPassword)
-        showToast("Room credentials updated")
+        val updated = repository.updateRoomCreds(matchId, roomId, roomPassword)
+        syncMatchAsync(updated)
+        val cleanId = roomId.trim()
+        val cleanPass = roomPassword.trim()
+        if (updated != null && (cleanId.isNotBlank() || cleanPass.isNotBlank())) {
+            val (targetUserIds, targetUserEmails) = repository.getRoomNotificationTargets(updated.id)
+            val title = "Room ID & Password • #${updated.matchNumber}"
+            val message = "Room ID: ${cleanId.ifBlank { "-" }} | Pass: ${cleanPass.ifBlank { "-" }} — ${updated.title}"
+            repository.sendNotification(
+                title = title,
+                message = message,
+                type = NotificationType.ROOM_CREDS,
+                targetMatchId = updated.id,
+                targetUserIds = targetUserIds,
+                targetUserEmails = targetUserEmails
+            )
+            sendTargetedRoomNotification(
+                match = updated,
+                title = title,
+                message = message,
+                emptyPlayersToast = "Room credentials updated (no joined players yet)"
+            )
+        } else {
+            showToast("Room credentials updated")
+        }
     }
 
     fun updateMatchStatus(matchId: String, status: MatchStatus) {
         repository.updateMatchStatus(matchId, status)
+        syncMatchAsync(repository.getTournamentById(matchId))
         showToast("Match marked as ${status.label}")
     }
 
@@ -221,12 +729,23 @@ class KhelGalliViewModel(application: Application) : AndroidViewModel(applicatio
         map: String,
         timeLabel: String
     ) {
+        if (!isOwnerAdmin()) {
+            showToast("Only Admin can create matches")
+            return
+        }
+        val beforeIds = repository.state.value.tournaments.map { it.id }.toSet()
         repository.createMatch(title, entryFee, prizeValue, prizeType, maxPlayers, mode, map, timeLabel)
+        repository.state.value.tournaments.filter { it.id !in beforeIds }.forEach { syncMatchAsync(it) }
         showToast("Tournament created")
     }
 
     fun deleteMatch(matchId: String) {
+        if (!isOwnerAdmin()) {
+            showToast("Only Admin can delete matches")
+            return
+        }
         repository.deleteMatch(matchId)
+        deleteMatchRemoteAsync(matchId)
         showToast("Tournament deleted")
     }
 
@@ -246,7 +765,10 @@ class KhelGalliViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun logout() {
+        stopFirestoreListeners()
+        firebaseSync?.signOut()
         repository.logout()
+        _authError.value = null
         _backStack.value = listOf(NavDestination(Page.LOGIN))
     }
 
@@ -330,11 +852,17 @@ class KhelGalliViewModel(application: Application) : AndroidViewModel(applicatio
         prizeDistribution: Map<Int, Int>,
         rulesText: String
     ) {
+        if (!isOwnerAdmin()) {
+            showToast("Only Admin can create matches")
+            return
+        }
+        val beforeIds = repository.state.value.tournaments.map { it.id }.toSet()
         repository.createFullMatch(
             title, mode, timeLabel, matchType, map, totalSlots,
             fakeJoinedCount, bannerImageUrl, entryFee, totalPrizePool,
             perKillPrize, prizeDistribution, rulesText
         )
+        repository.state.value.tournaments.filter { it.id !in beforeIds }.forEach { syncMatchAsync(it) }
         showToast("Tournament match created!")
     }
     fun adjustUserWallet(userId: String, deposit: Double, winnings: Double, bonus: Double) {
@@ -374,14 +902,17 @@ class KhelGalliViewModel(application: Application) : AndroidViewModel(applicatio
     }
     fun fillMatchSlot(matchId: String, username: String, ign: String) {
         repository.fillMatchSlot(matchId, username, ign)
+        syncMatchAsync(repository.getTournamentById(matchId))
         showToast("Player added to slot")
     }
     fun removeMatchSlot(matchId: String, slot: Int) {
         repository.removeMatchSlot(matchId, slot)
+        syncMatchAsync(repository.getTournamentById(matchId))
         showToast("Slot #$slot cleared")
     }
     fun addOrUpdateMatchResult(matchId: String, rank: Int, username: String, ign: String, kills: Int, winnings: Int) {
         repository.addOrUpdateMatchResult(matchId, rank, username, ign, kills, winnings)
+        syncMatchAsync(repository.getTournamentById(matchId))
         showToast("Result saved & prize credited")
     }
     fun addHomeBanner(title: String, highlight: String, subtitle: String, badge: String) {
@@ -462,6 +993,9 @@ class KhelGalliViewModel(application: Application) : AndroidViewModel(applicatio
     }
     fun updateAllAppLinks(config: AppConfig, bannerLinks: Map<String, String>) {
         repository.updateAllAppLinks(config, bannerLinks)
+        firebaseSync?.takeIf { it.currentFirebaseUser != null }?.let { sync ->
+            viewModelScope.launch { sync.syncAppConfig(config) }
+        }
         showToast("All app links saved")
     }
 
@@ -476,10 +1010,13 @@ class KhelGalliViewModel(application: Application) : AndroidViewModel(applicatio
     }
     fun processRefund(id: String, approve: Boolean) {
         repository.processRefund(id, approve)
+        repository.state.value.refunds.find { it.id == id }?.let { syncRefundAsync(it) }
         showToast(if (approve) "Refund credited to user" else "Refund rejected")
     }
     fun addRefundRequest(username: String, matchTitle: String, amount: Double, reason: String) {
+        val beforeIds = repository.state.value.refunds.map { it.id }.toSet()
         repository.addRefundRequest(username, matchTitle, amount, reason)
+        repository.state.value.refunds.filter { it.id !in beforeIds }.forEach { syncRefundAsync(it) }
         showToast("Refund request created")
     }
     fun togglePaymentMethod(id: String) {
@@ -557,10 +1094,21 @@ class KhelGalliViewModel(application: Application) : AndroidViewModel(applicatio
     }
     fun saveAnnouncement(text: String, detailTitle: String = "", detailBody: String = "") {
         repository.saveAnnouncement(text, detailTitle, detailBody)
+        firebaseSync?.takeIf { it.currentFirebaseUser != null }?.let { sync ->
+            viewModelScope.launch {
+                val id = "notice_${System.currentTimeMillis()}"
+                sync.publishAnnouncement(id, text, detailTitle, detailBody, active = true)
+            }
+        }
         showToast("Notice board updated on Home!")
     }
     fun updateAnnouncement(id: String, text: String, detailTitle: String = "", detailBody: String = "", setActive: Boolean = true) {
         repository.updateAnnouncement(id, text, detailTitle, detailBody, setActive)
+        firebaseSync?.takeIf { it.currentFirebaseUser != null }?.let { sync ->
+            viewModelScope.launch {
+                sync.publishAnnouncement(id, text, detailTitle, detailBody, active = setActive)
+            }
+        }
         showToast("Notice saved & live on Home!")
     }
     fun setActiveAnnouncement(id: String) {
@@ -600,8 +1148,13 @@ class KhelGalliViewModel(application: Application) : AndroidViewModel(applicatio
         showToast("Settings saved")
     }
     fun broadcastRoomAlert(match: Tournament) {
-        repository.broadcastRoomAlert(match)
-        showToast("Room alert sent for #${match.matchNumber}")
+        val (title, message) = repository.broadcastRoomAlert(match)
+        sendTargetedRoomNotification(
+            match = match,
+            title = title,
+            message = message,
+            emptyPlayersToast = "No players have joined #${match.matchNumber} yet"
+        )
     }
     fun changeAdminPassword(oldPass: String, newPass: String) {
         if (newPass.length < 6) {
@@ -614,22 +1167,45 @@ class KhelGalliViewModel(application: Application) : AndroidViewModel(applicatio
     // ---- Manage Matches Table Actions ----
     fun cancelMatchWithRefund(matchId: String) {
         val refunded = repository.cancelMatchWithRefund(matchId)
+        syncMatchAsync(repository.getTournamentById(matchId))
         showToast(if (refunded > 0) "Match cancelled & $refunded players refunded" else "Match cancelled")
     }
     fun cancelAllActiveMatchesWithRefund() {
+        if (!isOwnerAdmin()) {
+            showToast("Only Admin can cancel all matches")
+            return
+        }
         val count = repository.cancelAllActiveMatchesWithRefund()
+        repository.state.value.tournaments.filter { it.status == MatchStatus.CANCELLED }.forEach { syncMatchAsync(it) }
         showToast(if (count > 0) "Cancelled $count active matches with refunds" else "No active matches to cancel")
     }
     fun deleteMatchesByStatus(status: MatchStatus) {
+        if (!isOwnerAdmin()) {
+            showToast("Only Admin can delete matches")
+            return
+        }
+        val toDelete = repository.state.value.tournaments.filter { it.status == status }.map { it.id }
         val count = repository.deleteMatchesByStatus(status)
+        toDelete.forEach { deleteMatchRemoteAsync(it) }
         showToast(if (count > 0) "Deleted $count ${status.label} matches" else "No ${status.label} matches found")
     }
     fun duplicateMatch(matchId: String) {
+        if (!isOwnerAdmin()) {
+            showToast("Only Admin can duplicate matches")
+            return
+        }
+        val beforeIds = repository.state.value.tournaments.map { it.id }.toSet()
         repository.duplicateMatch(matchId)
+        repository.state.value.tournaments.filter { it.id !in beforeIds }.forEach { syncMatchAsync(it) }
         showToast("Match duplicated for +1 day")
     }
     fun shiftMatchByOneDay(matchId: String) {
+        if (!isOwnerAdmin()) {
+            showToast("Only Admin can edit matches")
+            return
+        }
         repository.shiftMatchByOneDay(matchId)
+        syncMatchAsync(repository.getTournamentById(matchId))
         showToast("Match rescheduled +1 day")
     }
     fun updateMatchDetails(
@@ -645,7 +1221,12 @@ class KhelGalliViewModel(application: Application) : AndroidViewModel(applicatio
         roomPassword: String,
         status: MatchStatus
     ) {
+        if (!isOwnerAdmin()) {
+            showToast("Only Admin can edit matches")
+            return
+        }
         repository.updateMatchDetails(matchId, title, entryFee, prizePool, perKill, maxPlayers, map, timeLabel, roomId, roomPassword, status)
+        syncMatchAsync(repository.getTournamentById(matchId))
         showToast("Match updated")
     }
     fun quickGenerateMatches(
@@ -657,7 +1238,13 @@ class KhelGalliViewModel(application: Application) : AndroidViewModel(applicatio
         maxPlayers: Int,
         map: String
     ) {
+        if (!isOwnerAdmin()) {
+            showToast("Only Admin can create matches")
+            return
+        }
+        val beforeIds = repository.state.value.tournaments.map { it.id }.toSet()
         repository.quickGenerateMatches(mode, count, entryFee, prizePool, perKill, maxPlayers, map)
+        repository.state.value.tournaments.filter { it.id !in beforeIds }.forEach { syncMatchAsync(it) }
         showToast("Generated $count matches!")
     }
 
@@ -677,17 +1264,36 @@ class KhelGalliViewModel(application: Application) : AndroidViewModel(applicatio
         prizeDistribution: Map<Int, Int>,
         rulesText: String
     ) {
+        if (!isOwnerAdmin()) {
+            showToast("Only Admin can edit matches")
+            return
+        }
         repository.updateFullMatch(
             matchId, title, mode, timeLabel, matchType, map, totalSlots,
             fakeJoinedCount, bannerImageUrl, entryFee, totalPrizePool,
             perKillPrize, prizeDistribution, rulesText
         )
+        syncMatchAsync(repository.getTournamentById(matchId))
         showToast("Match updated successfully!")
     }
 
     fun saveMatchRoomOnly(matchId: String, roomId: String, roomPassword: String) {
-        repository.saveMatchRoomOnly(matchId, roomId, roomPassword)
-        showToast("Room ID & Password saved!")
+        val updated = repository.saveMatchRoomOnly(matchId, roomId, roomPassword)
+        syncMatchAsync(updated)
+        val cleanId = roomId.trim()
+        val cleanPass = roomPassword.trim()
+        if (updated != null && (cleanId.isNotBlank() || cleanPass.isNotBlank())) {
+            val title = "Room ID & Password • #${updated.matchNumber}"
+            val message = "Room ID: ${cleanId.ifBlank { "-" }} | Pass: ${cleanPass.ifBlank { "-" }} — ${updated.title}"
+            sendTargetedRoomNotification(
+                match = updated,
+                title = title,
+                message = message,
+                emptyPlayersToast = "Room saved! No joined players yet to notify."
+            )
+        } else {
+            showToast("Room ID & Password saved!")
+        }
     }
 
     fun saveMatchResultInfo(
@@ -696,8 +1302,11 @@ class KhelGalliViewModel(application: Application) : AndroidViewModel(applicatio
         resultImageUrl: String,
         note: String
     ) {
-        repository.saveMatchResultInfo(matchId, status, resultImageUrl, note)
-        showToast("Result saved (${status.label})")
+        val (updatedMatch, nextDayMatch) = repository.saveMatchResultInfo(matchId, status, resultImageUrl, note)
+        syncMatchAsync(updatedMatch)
+        syncMatchAsync(nextDayMatch)
+        val nextNote = if (nextDayMatch != null) " • Next day #${nextDayMatch.matchNumber} created!" else ""
+        showToast("Result saved (${status.label})$nextNote")
     }
 
     fun updateHomeFeaturedMode(updated: HomeFeaturedMode) {
@@ -711,18 +1320,26 @@ class KhelGalliViewModel(application: Application) : AndroidViewModel(applicatio
         screenshots: List<String>,
         note: String
     ) {
+        val beforeIds = repository.state.value.tournaments.map { it.id }.toSet()
         val totalCredited = repository.submitBatchMatchResults(matchId, rows, screenshots, note)
+        if (totalCredited < 0) {
+            showToast("Total prize cannot exceed Match Prize Pool!")
+            return
+        }
+        val completed = repository.getTournamentById(matchId)
+        val createdNext = repository.state.value.tournaments.firstOrNull { it.id !in beforeIds }
+        syncMatchAsync(completed)
+        syncMatchAsync(createdNext)
+        val nextNote = if (createdNext != null) " • Next day #${createdNext.matchNumber} created!" else ""
         showToast(
-            when {
-                totalCredited < 0 -> "Total prize cannot exceed Match Prize Pool!"
-                totalCredited > 0 -> "Result saved! ₹$totalCredited prize distributed"
-                else -> "Match result saved & marked Completed!"
-            }
+            if (totalCredited > 0) "Result saved! ₹$totalCredited prize distributed$nextNote"
+            else "Match completed!$nextNote"
         )
     }
 
     fun reopenMatch(matchId: String) {
         val reclaimed = repository.reopenMatch(matchId)
+        syncMatchAsync(repository.getTournamentById(matchId))
         showToast(
             if (reclaimed > 0) "Match reopened & ₹$reclaimed prizes reclaimed!"
             else "Match reopened to Upcoming!"
@@ -731,9 +1348,14 @@ class KhelGalliViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun removeAllMatchRewards(matchId: String) {
         val reclaimed = repository.removeAllMatchRewards(matchId)
+        syncMatchAsync(repository.getTournamentById(matchId))
         showToast(
             if (reclaimed > 0) "Removed all rewards! ₹$reclaimed reclaimed from players."
             else "All reward entries cleared!"
         )
+    }
+
+    companion object {
+        private const val KEY_LAST_SEEN_BROADCAST_MS = "last_seen_broadcast_ms"
     }
 }

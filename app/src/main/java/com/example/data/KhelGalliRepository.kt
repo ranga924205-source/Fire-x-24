@@ -48,8 +48,11 @@ data class KhelGalliDataState(
     val joinedMatchIds: Set<String>
         get() = tournaments.filter { t -> t.players.any { it.userId == currentUser.id } }.map { it.id }.toSet()
 
+    val visibleNotifications: List<AppNotification>
+        get() = notifications.filter { it.isVisibleTo(currentUser, joinedMatchIds) }
+
     val unreadNotificationCount: Int
-        get() = notifications.count { !it.isRead }
+        get() = visibleNotifications.count { !it.isRead }
 }
 
 class KhelGalliRepository {
@@ -328,11 +331,34 @@ class KhelGalliRepository {
 
     fun markAllNotificationsRead() {
         _state.update { s ->
-            s.copy(notifications = s.notifications.map { it.copy(isRead = true) })
+            val visibleIds = s.visibleNotifications.map { it.id }.toSet()
+            s.copy(notifications = s.notifications.map {
+                if (it.id in visibleIds) it.copy(isRead = true) else it
+            })
         }
     }
 
-    fun sendNotification(title: String, message: String, type: NotificationType) {
+    fun getRoomNotificationTargets(matchId: String): Pair<List<String>, List<String>> {
+        val current = _state.value
+        val match = current.tournaments.find { it.id == matchId } ?: return emptyList<String>() to emptyList()
+        val userIds = match.players.map { it.userId.trim() }.filter { it.isNotEmpty() }.distinct()
+        val userEmails = userIds.mapNotNull { uid ->
+            current.allUsers.find { it.id == uid }?.email?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+        }.distinct()
+        return userIds to userEmails
+    }
+
+    fun sendNotification(
+        title: String,
+        message: String,
+        type: NotificationType,
+        targetMatchId: String = "",
+        targetUserIds: List<String> = emptyList(),
+        targetUserEmails: List<String> = emptyList(),
+        category: String = "",
+        severity: String = "info",
+        link: String = ""
+    ) {
         if (title.isBlank() || message.isBlank()) return
         val notif = AppNotification(
             id = "notif_${UUID.randomUUID().toString().take(8)}",
@@ -340,19 +366,46 @@ class KhelGalliRepository {
             message = message.trim(),
             type = type,
             timestampLabel = "Just now",
-            isRead = false
+            isRead = false,
+            targetMatchId = targetMatchId.trim(),
+            targetUserIds = targetUserIds.distinct(),
+            targetUserEmails = targetUserEmails.map { it.trim().lowercase() }.filter { it.isNotEmpty() }.distinct(),
+            category = category.trim().lowercase(),
+            severity = severity.trim().lowercase().ifBlank { "info" },
+            link = link.trim()
         )
         _state.update { s -> s.copy(notifications = listOf(notif) + s.notifications) }
     }
 
-    fun updateRoomCreds(matchId: String, roomId: String, roomPassword: String) {
+    fun mergeBroadcastNotifications(remote: List<AppNotification>) {
+        if (remote.isEmpty()) return
+        _state.update { s ->
+            val remoteIds = remote.map { it.id }.toSet()
+            val existingReadIds = s.notifications.filter { it.isRead }.map { it.id }.toSet()
+            val normalizedRemote = remote.map { n ->
+                if (n.id in existingReadIds) n.copy(isRead = true) else n
+            }
+            val localOnly = s.notifications.filterNot { it.id in remoteIds }
+            s.copy(notifications = (normalizedRemote + localOnly).take(60))
+        }
+    }
+
+    fun updateRoomCreds(matchId: String, roomId: String, roomPassword: String): Tournament? {
+        val cleanId = roomId.trim()
+        val cleanPass = roomPassword.trim()
+        var target: Tournament? = null
         _state.update { s ->
             s.copy(
                 tournaments = s.tournaments.map {
-                    if (it.id == matchId) it.copy(roomId = roomId.trim(), roomPassword = roomPassword.trim()) else it
+                    if (it.id == matchId) {
+                        val updated = it.copy(roomId = cleanId, roomPassword = cleanPass)
+                        target = updated
+                        updated
+                    } else it
                 }
             )
         }
+        return target
     }
 
     fun updateMatchStatus(matchId: String, status: MatchStatus) {
@@ -653,6 +706,263 @@ class KhelGalliRepository {
             s.copy(isLoggedIn = true, currentUser = updated)
         }
     }
+
+    fun applyFirebaseUser(profile: FsUserProfile, isVerifiedAdmin: Boolean, fallbackEmail: String = "") {
+        val resolvedEmail = profile.email.ifBlank { fallbackEmail.trim().lowercase() }
+        val resolved = User(
+            id = profile.userId.ifBlank { profile.id },
+            username = profile.username.ifBlank { "Player" },
+            firstName = profile.firstName,
+            lastName = profile.lastName,
+            email = resolvedEmail,
+            phone = profile.phone,
+            ign = profile.ign.ifBlank { profile.username.uppercase() },
+            referralCode = profile.referralCode.ifBlank { "FX24" },
+            wallet = Wallet(
+                deposit = profile.walletDeposit,
+                winnings = profile.walletWinnings,
+                bonus = profile.walletBonus
+            ),
+            isKycVerified = true,
+            isBanned = profile.banned,
+            isAdmin = isVerifiedAdmin || (profile.role == "admin" && AuthAccountStore.isAdminEmail(resolvedEmail)),
+            stats = _state.value.currentUser.stats,
+            notificationsEnabled = profile.notificationsEnabled
+        )
+        authStore?.setSession(resolved)
+        _state.update { s ->
+            val nextUsers = s.allUsers.filterNot { it.id == resolved.id } + resolved
+            s.copy(
+                isLoggedIn = true,
+                currentUser = resolved,
+                allUsers = nextUsers
+            )
+        }
+    }
+
+    fun applyRemoteAppConfig(remote: FsAppConfig) {
+        _state.update { s ->
+            s.copy(
+                appConfig = s.appConfig.copy(
+                    supportUrl = remote.supportUrl.ifBlank { s.appConfig.supportUrl },
+                    whatsappChatUrl = remote.whatsappChatUrl.ifBlank { s.appConfig.whatsappChatUrl },
+                    whatsappChannelUrl = remote.whatsappChannelUrl.ifBlank { s.appConfig.whatsappChannelUrl },
+                    supportTelegram = remote.telegramUrl.ifBlank { s.appConfig.supportTelegram },
+                    instagramUrl = remote.instagramUrl.ifBlank { s.appConfig.instagramUrl },
+                    youtubeUrl = remote.youtubeUrl.ifBlank { s.appConfig.youtubeUrl }
+                )
+            )
+        }
+    }
+
+    fun applyRemoteAnnouncements(items: List<FsAnnouncement>) {
+        if (items.isEmpty()) return
+        val mapped = items.map { fs ->
+            com.example.model.AnnouncementItem(
+                id = fs.id,
+                text = fs.text,
+                isActive = fs.active,
+                updatedLabel = "Live",
+                detailTitle = fs.detailTitle,
+                detailBody = fs.detailBody
+            )
+        }
+        _state.update { s -> s.copy(announcements = mapped) }
+    }
+
+    fun applyRemoteTournaments(remote: List<FsTournament>) {
+        if (remote.isEmpty()) return
+        val mapped = remote.map { fs ->
+            Tournament(
+                id = fs.id,
+                matchNumber = fs.matchNumber,
+                gameId = fs.gameId.ifBlank { "freefire" },
+                title = fs.title,
+                entryFee = fs.entryFee,
+                prizeLabel = fs.prizeLabel,
+                maxPlayers = fs.maxPlayers.coerceAtLeast(2),
+                modeId = fs.modeId,
+                mode = fs.mode,
+                section = fs.section,
+                map = fs.map.ifBlank { "Bermuda" },
+                timeLabel = fs.timeLabel,
+                status = runCatching { MatchStatus.valueOf(fs.status.uppercase()) }.getOrDefault(MatchStatus.UPCOMING),
+                prizeType = runCatching { PrizeType.valueOf(fs.prizeType.uppercase()) }.getOrDefault(PrizeType.SURVIVAL),
+                perKillAmount = fs.perKillAmount,
+                prizePool = fs.prizePool,
+                prizeDistribution = fs.prizeDistribution.mapNotNull { (k, v) ->
+                    k.toIntOrNull()?.let { it to v.toInt() }
+                }.toMap(),
+                roomId = fs.roomId,
+                roomPassword = fs.roomPassword,
+                description = fs.description,
+                artworkKey = fs.artworkKey.ifBlank { "br" },
+                fakeJoinedCount = fs.fakeJoinedCount,
+                matchTypeLabel = fs.matchTypeLabel,
+                bannerImageUrl = fs.bannerImageUrl,
+                resultImageUrl = fs.resultImageUrl,
+                resultScreenshots = fs.resultScreenshots,
+                resultNote = fs.resultNote,
+                customRules = fs.customRules,
+                players = fs.players.map { PlayerSlot(it.userId, it.username, it.ign, it.slot) }.sortedBy { it.slot },
+                results = fs.results.map { MatchResultRow(it.rank, it.username, it.ign, it.kills, it.winnings) },
+                isReopened = fs.isReopened,
+                refundedUserIds = fs.refundedUserIds,
+                autoRenewed = fs.autoRenewed
+            )
+        }
+        _state.update { s ->
+            s.copy(tournaments = mapped.sortedByDescending { it.matchNumber })
+        }
+    }
+
+    fun applyRemoteRefunds(remote: List<FsRefundItem>) {
+        if (remote.isEmpty()) return
+        val mapped = remote.map { fs ->
+            RefundItem(
+                id = fs.id,
+                userId = fs.userId,
+                username = fs.username,
+                matchTitle = fs.matchTitle,
+                amount = fs.amount,
+                reason = fs.reason,
+                status = fs.status.ifBlank { "Refunded" },
+                timestamp = fs.timestamp.ifBlank { "Live" },
+                matchId = fs.matchId,
+                matchNumber = fs.matchNumber
+            )
+        }
+        _state.update { s ->
+            val remoteIds = mapped.map { it.id }.toSet()
+            val localOnly = s.refunds.filterNot { it.id in remoteIds }
+            s.copy(refunds = (mapped + localOnly).take(100))
+        }
+    }
+
+    private fun buildNextDayMatch(source: Tournament, nextNumber: Int): Tournament {
+        return source.copy(
+            id = "match_${nextNumber}_${UUID.randomUUID().toString().take(4)}",
+            matchNumber = nextNumber,
+            status = MatchStatus.UPCOMING,
+            players = emptyList(),
+            results = emptyList(),
+            roomId = "",
+            roomPassword = "",
+            resultImageUrl = "",
+            resultScreenshots = emptyList(),
+            resultNote = "",
+            fakeJoinedCount = 0,
+            isReopened = false,
+            refundedUserIds = emptyList(),
+            autoRenewed = false,
+            timeLabel = shiftTimeLabelByOneDay(source.timeLabel)
+        )
+    }
+
+    /**
+     * Refunds a single player's entry fee back to their Deposit wallet (NOT Winnings wallet),
+     * logs a RefundItem visible in Admin Panel -> Refunds, records a WalletTransaction,
+     * sends a targeted notification only to that player, and prevents double-refunds.
+     */
+    fun refundMatchPlayer(matchId: String, userId: String, username: String): Pair<Tournament?, RefundItem?> {
+        var updatedMatch: Tournament? = null
+        var createdRefund: RefundItem? = null
+        var targetEmail = ""
+        val refundKey = userId.trim().ifBlank { username.trim().lowercase(Locale.ROOT) }
+
+        _state.update { s ->
+            val target = s.tournaments.find { it.id == matchId } ?: return@update s
+            val alreadyRefunded = target.refundedUserIds.any {
+                it.equals(refundKey, ignoreCase = true) ||
+                    (username.isNotBlank() && it.equals(username.trim(), ignoreCase = true))
+            }
+            if (alreadyRefunded) return@update s
+
+            val refundAmount = target.entryFee.toDouble().coerceAtLeast(0.0)
+            val matchedUser = s.allUsers.find {
+                (userId.isNotBlank() && it.id == userId) ||
+                    it.username.equals(username, ignoreCase = true)
+            }
+            targetEmail = matchedUser?.email?.trim()?.lowercase().orEmpty()
+
+            val updatedUsers = if (matchedUser != null && refundAmount > 0.0) {
+                s.allUsers.map { u ->
+                    if (u.id == matchedUser.id) {
+                        u.copy(wallet = u.wallet.copy(deposit = u.wallet.deposit + refundAmount))
+                    } else u
+                }
+            } else s.allUsers
+
+            val resolvedUid = matchedUser?.id ?: userId.ifBlank { username }
+            val resolvedName = matchedUser?.username ?: username
+            val matchLabel = "#${target.matchNumber} ${target.title}"
+            val refundItem = RefundItem(
+                id = "rf_${UUID.randomUUID().toString().take(8)}",
+                userId = resolvedUid,
+                username = resolvedName,
+                matchTitle = matchLabel,
+                amount = refundAmount,
+                reason = "Entry fee refunded to Deposit wallet from Result panel",
+                status = "Refunded",
+                timestamp = nowLabel(),
+                matchId = target.id,
+                matchNumber = target.matchNumber
+            )
+            createdRefund = refundItem
+
+            val tx = WalletTransaction(
+                id = "tx_${UUID.randomUUID().toString().take(8)}",
+                userId = resolvedUid,
+                type = TransactionType.REFUND,
+                amount = refundAmount,
+                status = TransactionStatus.COMPLETED,
+                title = "Entry Refund • #${target.matchNumber}",
+                subtitle = "Credited to Deposit wallet • ${target.title}",
+                timestampLabel = nowLabel()
+            )
+
+            val notif = AppNotification(
+                id = "notif_${UUID.randomUUID().toString().take(8)}",
+                title = "Entry Refunded • #${target.matchNumber}",
+                message = "₹${refundAmount.toInt()} entry fee has been refunded to your Deposit wallet for ${target.title}.",
+                type = NotificationType.WALLET,
+                timestampLabel = "Just now",
+                isRead = false,
+                targetMatchId = target.id,
+                targetUserIds = listOf(resolvedUid),
+                targetUserEmails = if (targetEmail.isNotBlank()) listOf(targetEmail) else emptyList(),
+                category = "wallet",
+                severity = "success"
+            )
+
+            val updatedMatches = s.tournaments.map { m ->
+                if (m.id == matchId) {
+                    val nextRefunded = (m.refundedUserIds + refundKey + resolvedName).distinct()
+                    val updated = m.copy(refundedUserIds = nextRefunded)
+                    updatedMatch = updated
+                    updated
+                } else m
+            }
+
+            val updatedCurrent = updatedUsers.find { it.id == s.currentUser.id } ?: s.currentUser
+            s.copy(
+                tournaments = updatedMatches,
+                allUsers = updatedUsers,
+                currentUser = updatedCurrent,
+                transactions = listOf(tx) + s.transactions,
+                refunds = listOf(refundItem) + s.refunds,
+                notifications = listOf(notif) + s.notifications
+            )
+        }
+
+        createdRefund?.let { rf ->
+            logStaff("Refunded ₹${rf.amount.toInt()} entry fee to Deposit wallet for ${rf.username} (${rf.matchTitle})")
+        }
+        return updatedMatch to createdRefund
+    }
+
+    fun getTournamentById(matchId: String): Tournament? =
+        _state.value.tournaments.find { it.id == matchId }
 
     fun refreshData() {
         val stamp = SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault()).format(Date())
@@ -1465,14 +1775,24 @@ class KhelGalliRepository {
         logStaff("Updated platform payment/alert settings")
     }
 
-    fun broadcastRoomAlert(match: Tournament) {
+    fun broadcastRoomAlert(match: Tournament): Pair<String, String> {
+        val (targetUserIds, targetUserEmails) = getRoomNotificationTargets(match.id)
+        val title = "Room Alert: #${match.matchNumber}"
         val msg = if (match.roomId.isNotBlank()) {
             "Room ID: ${match.roomId} | Pass: ${match.roomPassword} — Join ${match.title} now!"
         } else {
             "${match.title} starts at ${match.timeLabel}. Get ready in the lobby!"
         }
-        sendNotification("Room Alert: #${match.matchNumber}", msg, NotificationType.ROOM_CREDS)
-        logStaff("Broadcast room alert for Match #${match.matchNumber}")
+        sendNotification(
+            title = title,
+            message = msg,
+            type = NotificationType.ROOM_CREDS,
+            targetMatchId = match.id,
+            targetUserIds = targetUserIds,
+            targetUserEmails = targetUserEmails
+        )
+        logStaff("Sent room alert for Match #${match.matchNumber} to ${targetUserIds.size} joined player(s)")
+        return title to msg
     }
 
     // ---- Manage Matches Table Bulk & Row Actions ----
@@ -1740,7 +2060,7 @@ class KhelGalliRepository {
         logStaff("Edited match details")
     }
 
-    fun saveMatchRoomOnly(matchId: String, roomId: String, roomPassword: String) {
+    fun saveMatchRoomOnly(matchId: String, roomId: String, roomPassword: String): Tournament? {
         val cleanId = roomId.trim()
         val cleanPass = roomPassword.trim()
         var target: Tournament? = null
@@ -1757,14 +2077,19 @@ class KhelGalliRepository {
         }
         target?.let { m ->
             if (cleanId.isNotBlank() || cleanPass.isNotBlank()) {
+                val (targetUserIds, targetUserEmails) = getRoomNotificationTargets(m.id)
                 sendNotification(
                     title = "Room ID & Password • #${m.matchNumber}",
                     message = "Room ID: ${cleanId.ifBlank { "-" }} | Pass: ${cleanPass.ifBlank { "-" }} — ${m.title}",
-                    type = NotificationType.ROOM_CREDS
+                    type = NotificationType.ROOM_CREDS,
+                    targetMatchId = m.id,
+                    targetUserIds = targetUserIds,
+                    targetUserEmails = targetUserEmails
                 )
             }
             logStaff("Updated Room ID/Pass for #${m.matchNumber}")
         }
+        return target
     }
 
     fun saveMatchResultInfo(
@@ -1772,25 +2097,38 @@ class KhelGalliRepository {
         status: MatchStatus,
         resultImageUrl: String,
         note: String
-    ) {
+    ): Pair<Tournament?, Tournament?> {
         var matchNumber = 0
+        var updatedMatch: Tournament? = null
+        var nextDayMatch: Tournament? = null
         _state.update { s ->
+            val target = s.tournaments.find { it.id == matchId } ?: return@update s
+            matchNumber = target.matchNumber
+            val shouldRenew = status == MatchStatus.COMPLETED && !target.autoRenewed
+            val nextNum = (s.tournaments.maxOfOrNull { it.matchNumber } ?: 400) + 1
+            val createdNext = if (shouldRenew) buildNextDayMatch(target, nextNum) else null
+            nextDayMatch = createdNext
+            val mapped = s.tournaments.map { m ->
+                if (m.id == matchId) {
+                    val updated = m.copy(
+                        status = status,
+                        resultImageUrl = resultImageUrl.trim(),
+                        resultNote = note.trim(),
+                        autoRenewed = m.autoRenewed || shouldRenew
+                    )
+                    updatedMatch = updated
+                    updated
+                } else m
+            }
             s.copy(
-                tournaments = s.tournaments.map { m ->
-                    if (m.id == matchId) {
-                        matchNumber = m.matchNumber
-                        m.copy(
-                            status = status,
-                            resultImageUrl = resultImageUrl.trim(),
-                            resultNote = note.trim()
-                        )
-                    } else m
-                }
+                tournaments = if (createdNext != null) listOf(createdNext) + mapped else mapped
             )
         }
         if (matchNumber > 0) {
-            logStaff("Updated result & status (${status.label}) for #$matchNumber")
+            val extra = if (nextDayMatch != null) " • Auto-created next day #${nextDayMatch?.matchNumber}" else ""
+            logStaff("Updated result & status (${status.label}) for #$matchNumber$extra")
         }
+        return updatedMatch to nextDayMatch
     }
 
     fun updateHomeFeaturedMode(updated: HomeFeaturedMode) {
@@ -1912,6 +2250,9 @@ class KhelGalliRepository {
             }
 
             val cleanedScreens = screenshots.filter { it.isNotBlank() }
+            val shouldRenew = !target.autoRenewed
+            val nextNumber = (s.tournaments.maxOfOrNull { it.matchNumber } ?: 400) + 1
+            val createdNext = if (shouldRenew) buildNextDayMatch(target, nextNumber) else null
             val updatedMatches = s.tournaments.map { m ->
                 if (m.id == matchId) {
                     m.copy(
@@ -1919,13 +2260,15 @@ class KhelGalliRepository {
                         results = cleanRows,
                         resultScreenshots = cleanedScreens,
                         resultImageUrl = cleanedScreens.firstOrNull() ?: m.resultImageUrl,
-                        resultNote = note.trim()
+                        resultNote = note.trim(),
+                        autoRenewed = m.autoRenewed || shouldRenew
                     )
                 } else m
             }
+            val finalMatches = if (createdNext != null) listOf(createdNext) + updatedMatches else updatedMatches
             val updatedCurrent = updatedUsers.find { it.id == s.currentUser.id } ?: s.currentUser
             s.copy(
-                tournaments = updatedMatches,
+                tournaments = finalMatches,
                 allUsers = updatedUsers,
                 currentUser = updatedCurrent,
                 transactions = updatedTxs,

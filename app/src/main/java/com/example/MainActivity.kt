@@ -1,11 +1,16 @@
 package com.example
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.graphics.Color
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -22,11 +27,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.model.Page
+import com.example.notifications.FireX24MessagingService
 import com.example.ui.KhelGalliViewModel
 import com.example.ui.components.*
 import com.example.ui.screens.*
@@ -36,6 +44,7 @@ import com.example.ui.theme.KhelGalliTheme
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        FireX24MessagingService.ensureChannel(this)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.light(Color.WHITE, Color.WHITE),
             navigationBarStyle = SystemBarStyle.light(Color.WHITE, Color.WHITE)
@@ -78,9 +87,28 @@ fun KhelGalliApp(vm: KhelGalliViewModel = viewModel()) {
     val backStack by vm.backStack.collectAsStateWithLifecycle()
     val modals by vm.modals.collectAsStateWithLifecycle()
     val isRefreshing by vm.isRefreshing.collectAsStateWithLifecycle()
+    val isAuthLoading by vm.authLoading.collectAsStateWithLifecycle()
+    val authError by vm.authError.collectAsStateWithLifecycle()
     val current = backStack.last()
     val snackbarHostState = remember { SnackbarHostState() }
     val uriHandler = LocalUriHandler.current
+    val context = LocalContext.current
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { _ -> }
+
+    LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+    }
 
     fun openExternalLink(raw: String, fallbackMsg: String) {
         val clean = raw.trim()
@@ -143,13 +171,16 @@ fun KhelGalliApp(vm: KhelGalliViewModel = viewModel()) {
             if (!state.isLoggedIn) {
                 AuthScreen(
                     startOnSignUp = !state.hasRegisteredAccounts && current.page != Page.LOGIN,
-                    onSignUp = { first, last, user, phone, email, pass, promo ->
-                        vm.signUp(first, last, user, phone, email, pass, promo)
+                    onSignUp = { first, last, user, phone, email, pass, _ ->
+                        vm.signUpWithFirebaseEmail(first, last, user, phone, email, pass)
                     },
-                    onSignIn = { email, pass -> vm.signIn(email, pass) },
-                    onResetPassword = { phone, email, newPass ->
-                        vm.resetPassword(phone, email, newPass)
-                    }
+                    onSignIn = { email, pass -> vm.signInWithFirebaseEmail(email, pass) },
+                    onSendResetEmail = { email, onComplete ->
+                        vm.sendPasswordResetEmail(email, onComplete)
+                    },
+                    isAuthLoading = isAuthLoading,
+                    authErrorMessage = authError,
+                    onClearError = { vm.clearAuthError() }
                 )
             } else {
                 val refreshablePages = setOf(
@@ -300,6 +331,7 @@ fun KhelGalliApp(vm: KhelGalliViewModel = viewModel()) {
                                 vm.navigate(Page.ADMIN)
                             }
                         },
+                        onRefreshAdminVerification = { vm.refreshAdminVerification() },
                         onLogout = { vm.logout() }
                     )
 
@@ -333,13 +365,16 @@ fun KhelGalliApp(vm: KhelGalliViewModel = viewModel()) {
 
                     Page.LOGIN, Page.SIGNUP -> AuthScreen(
                         startOnSignUp = current.page == Page.SIGNUP,
-                        onSignUp = { first, last, user, phone, email, pass, promo ->
-                            vm.signUp(first, last, user, phone, email, pass, promo)
+                        onSignUp = { first, last, user, phone, email, pass, _ ->
+                            vm.signUpWithFirebaseEmail(first, last, user, phone, email, pass)
                         },
-                        onSignIn = { email, pass -> vm.signIn(email, pass) },
-                        onResetPassword = { phone, email, newPass ->
-                            vm.resetPassword(phone, email, newPass)
-                        }
+                        onSignIn = { email, pass -> vm.signInWithFirebaseEmail(email, pass) },
+                        onSendResetEmail = { email, onComplete ->
+                            vm.sendPasswordResetEmail(email, onComplete)
+                        },
+                        isAuthLoading = isAuthLoading,
+                        authErrorMessage = authError,
+                        onClearError = { vm.clearAuthError() }
                     )
                     }
                 }
@@ -369,7 +404,7 @@ fun KhelGalliApp(vm: KhelGalliViewModel = viewModel()) {
     // Global Modals
     if (modals.showNotifications) {
         NotificationsDialog(
-            notifications = state.notifications,
+            notifications = state.visibleNotifications,
             onDismiss = { vm.closeNotifications() }
         )
     }

@@ -27,61 +27,6 @@ import com.example.model.TransactionType
 import com.example.ui.KhelGalliViewModel
 
 @Composable
-fun AdminNoteReviewsView(state: KhelGalliDataState, vm: KhelGalliViewModel) {
-    var user by remember { mutableStateOf("") }
-    var matchTitle by remember { mutableStateOf("") }
-    var note by remember { mutableStateOf("") }
-
-    LazyColumn(
-        modifier = Modifier.fillMaxSize().background(AdminBackgroundBrush),
-        contentPadding = PaddingValues(14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        item { AdminSectionHeader("Note Reviews", "Review player match notes & evidence claims") }
-        item {
-            AdminWhiteCard(topAccentColor = AdminAmber) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(user, { user = it }, label = { Text("Username") }, colors = adminDarkFieldColors(), singleLine = true, modifier = Modifier.weight(1f))
-                    OutlinedTextField(matchTitle, { matchTitle = it }, label = { Text("Match") }, colors = adminDarkFieldColors(), singleLine = true, modifier = Modifier.weight(1f))
-                }
-                Spacer(modifier = Modifier.height(6.dp))
-                OutlinedTextField(note, { note = it }, label = { Text("Review Note") }, colors = adminDarkFieldColors(), modifier = Modifier.fillMaxWidth())
-                Spacer(modifier = Modifier.height(8.dp))
-                Button(
-                    onClick = { vm.addNoteReview(user, matchTitle, note); user = ""; matchTitle = ""; note = "" },
-                    enabled = user.isNotBlank() && note.isNotBlank(),
-                    colors = ButtonDefaults.buttonColors(containerColor = AdminCoral),
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp)
-                ) { Text("Log Review Note", color = Color.White, fontWeight = FontWeight.Bold) }
-            }
-        }
-        items(state.noteReviews, key = { it.id }) { item ->
-            val stColor = when (item.status) { "Approved" -> AdminMint; "Rejected" -> AdminRedAccent; else -> AdminAmber }
-            AdminWhiteCard(topAccentColor = stColor) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("${item.username} • ${item.matchTitle}", fontWeight = FontWeight.ExtraBold, fontSize = 13.5.sp, color = AdminTextPrimary)
-                    AdminPillBadge(item.status.uppercase(), stColor.copy(alpha = 0.2f), stColor)
-                }
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(item.note, fontSize = 12.sp, color = AdminTextMuted)
-                Text(item.timestamp, fontSize = 10.sp, color = AdminTextMuted.copy(alpha = 0.7f))
-                if (item.status == "Pending") {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { vm.updateNoteReviewStatus(item.id, "Approved") }, colors = ButtonDefaults.buttonColors(containerColor = AdminGreenAccent), modifier = Modifier.weight(1f).heightIn(min = 40.dp)) {
-                            Text("Approve", color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
-                        }
-                        Button(onClick = { vm.updateNoteReviewStatus(item.id, "Rejected") }, colors = ButtonDefaults.buttonColors(containerColor = AdminRedAccent), modifier = Modifier.weight(1f).heightIn(min = 40.dp)) {
-                            Text("Reject", color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
 fun AdminRefundsView(state: KhelGalliDataState, vm: KhelGalliViewModel) {
     var user by remember { mutableStateOf("") }
     var matchTitle by remember { mutableStateOf("") }

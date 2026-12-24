@@ -12,6 +12,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -1151,63 +1153,91 @@ fun SupportDialog(
     onOpenLink: (String) -> Unit = {},
     onDismiss: () -> Unit
 ) {
+    val telegramHandle = appConfig.supportTelegram.ifBlank { "@firex24_support" }
+    val telegramUrl = appConfig.supportUrl.ifBlank {
+        val clean = appConfig.supportTelegram.trim().removePrefix("@")
+        if (clean.isNotBlank()) "https://t.me/$clean" else ""
+    }
+
     Dialog(onDismissRequest = onDismiss) {
         Surface(
-            shape = RoundedCornerShape(28.dp),
-            color = KgSurface,
+            shape = RoundedCornerShape(24.dp),
+            color = KgWhite,
+            shadowElevation = 10.dp,
             modifier = Modifier
                 .fillMaxWidth()
-                .border(1.dp, KgBorder, RoundedCornerShape(28.dp))
+                .border(1.dp, KgRedTintBorder, RoundedCornerShape(24.dp))
         ) {
             Column(modifier = Modifier.padding(20.dp)) {
-                Text("24×7 SUPPORT", style = MaterialTheme.typography.titleMedium, fontStyle = FontStyle.Italic, color = KgWhite)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(KgRedTintBg)
+                                .border(1.dp, KgRedTintBorder, CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.SupportAgent,
+                                contentDescription = null,
+                                tint = KgRedPrimary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        Text(
+                            text = "24×7 SUPPORT",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Black,
+                            fontStyle = FontStyle.Italic,
+                            color = KgTextDark
+                        )
+                    }
+                    IconButton(onClick = onDismiss) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Close support",
+                            tint = Color(0xFF64748B)
+                        )
+                    }
+                }
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    "Reach the FireX24 team for room disputes, payout queries, or account recovery.",
+                    text = "Need help with room disputes, payouts, or your account? Contact the FireX24 team on Telegram.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = KgTextMuted
+                    color = Color(0xFF475569),
+                    lineHeight = 18.sp
                 )
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(16.dp))
                 SupportContactRow(
-                    title = "WhatsApp Support",
-                    subtitle = appConfig.supportWhatsapp.ifBlank { "Available 10 AM – 11 PM IST" },
-                    tint = KgWhatsapp,
+                    title = "Telegram Support",
+                    subtitle = telegramHandle,
                     onClick = {
-                        val wa = appConfig.whatsappChatUrl.ifBlank { appConfig.whatsappChannelUrl }
-                        if (wa.isNotBlank()) onOpenLink(wa)
-                    }
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                SupportContactRow(
-                    title = "Telegram Channel",
-                    subtitle = appConfig.supportTelegram.ifBlank { "@firex24_support" },
-                    tint = KgBlue,
-                    onClick = {
-                        val tg = appConfig.supportUrl.ifBlank {
-                            val h = appConfig.supportTelegram.trim().removePrefix("@")
-                            if (h.isNotBlank()) "https://t.me/$h" else ""
-                        }
-                        if (tg.isNotBlank()) onOpenLink(tg)
-                    }
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                SupportContactRow(
-                    title = "Email Desk",
-                    subtitle = appConfig.supportEmail.ifBlank { "support@firex24.app" },
-                    tint = KgPurpleSoft,
-                    onClick = {
-                        val email = appConfig.supportEmail.trim()
-                        if (email.isNotBlank()) onOpenLink("mailto:$email")
+                        if (telegramUrl.isNotBlank()) onOpenLink(telegramUrl)
                     }
                 )
                 Spacer(modifier = Modifier.height(16.dp))
                 Button(
                     onClick = onDismiss,
-                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("support_close_button"),
                     shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = KgPurple)
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = KgRedPrimary,
+                        contentColor = KgWhite
+                    )
                 ) {
-                    Text("CLOSE", fontWeight = FontWeight.Black)
+                    Text("CLOSE", fontWeight = FontWeight.Black, letterSpacing = 0.6.sp)
                 }
             }
         }
@@ -1218,32 +1248,59 @@ fun SupportDialog(
 private fun SupportContactRow(
     title: String,
     subtitle: String,
-    tint: Color,
     onClick: () -> Unit = {}
 ) {
-    Row(
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(16.dp),
+        color = KgRedTintBg,
+        border = BorderStroke(1.dp, KgRedTintBorder),
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(KgSurfaceCard)
-            .border(1.dp, KgBorderLight, RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
-            .padding(14.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .heightIn(min = 60.dp)
+            .testTag("support_telegram_button")
     ) {
-        Box(
+        Row(
             modifier = Modifier
-                .size(36.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(tint.copy(alpha = 0.16f)),
-            contentAlignment = Alignment.Center
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(Icons.Rounded.SupportAgent, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
-        }
-        Spacer(modifier = Modifier.width(12.dp))
-        Column {
-            Text(title, color = KgWhite, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-            Text(subtitle, color = KgTextMuted, fontSize = 11.sp)
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(KgRedPrimary),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.Send,
+                    contentDescription = null,
+                    tint = KgWhite,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    color = KgTextDark,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 14.sp
+                )
+                Text(
+                    text = subtitle,
+                    color = KgRedDeep,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 12.sp
+                )
+            }
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                contentDescription = "Open Telegram",
+                tint = KgRedPrimary,
+                modifier = Modifier.size(22.dp)
+            )
         }
     }
 }

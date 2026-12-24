@@ -301,11 +301,15 @@ fun AdminGamesView(state: KhelGalliDataState, vm: KhelGalliViewModel) {
 }
 
 @Composable
-fun AdminMatchesView(state: KhelGalliDataState, vm: KhelGalliViewModel) {
+fun AdminMatchesView(
+    state: KhelGalliDataState,
+    vm: KhelGalliViewModel,
+    isOwnerAdmin: Boolean = true
+) {
     var showCreate by remember { mutableStateOf(false) }
     var editingMatch by remember { mutableStateOf<Tournament?>(null) }
 
-    if (showCreate || editingMatch != null) {
+    if (isOwnerAdmin && (showCreate || editingMatch != null)) {
         AdminCreateMatchView(
             state = state,
             vm = vm,
@@ -321,13 +325,18 @@ fun AdminMatchesView(state: KhelGalliDataState, vm: KhelGalliViewModel) {
     AdminManageMatchesView(
         state = state,
         vm = vm,
+        isOwnerAdmin = isOwnerAdmin,
         onCreateNewMatch = {
-            editingMatch = null
-            showCreate = true
+            if (isOwnerAdmin) {
+                editingMatch = null
+                showCreate = true
+            }
         },
         onEditMatch = { match ->
-            editingMatch = match
-            showCreate = false
+            if (isOwnerAdmin) {
+                editingMatch = match
+                showCreate = false
+            }
         }
     )
 }

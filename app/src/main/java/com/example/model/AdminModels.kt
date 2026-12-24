@@ -5,8 +5,12 @@ data class NoteReviewItem(
     val username: String,
     val matchTitle: String,
     val note: String,
-    val status: String = "Pending", // Pending, Approved, Rejected
-    val timestamp: String = "Just now"
+    val status: String = "Pending", // Pending, Resolved, Reopened, Approved, Rejected
+    val timestamp: String = "Just now",
+    val matchId: String = "",
+    val matchNumber: Int = 0,
+    val staffName: String = "",
+    val staffPhone: String = ""
 )
 
 data class RefundItem(
@@ -17,7 +21,9 @@ data class RefundItem(
     val amount: Double,
     val reason: String,
     val status: String = "Pending", // Pending, Refunded, Rejected
-    val timestamp: String = "Today"
+    val timestamp: String = "Today",
+    val matchId: String = "",
+    val matchNumber: Int = 0
 )
 
 data class PaymentMethodConfig(

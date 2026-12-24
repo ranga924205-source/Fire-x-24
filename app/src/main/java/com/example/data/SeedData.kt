@@ -232,7 +232,8 @@ object SeedData {
             message = "Match #405 (Purgatory Midnight Cup) is ongoing. Open your match card to copy Room ID: 77410023.",
             type = NotificationType.ROOM_CREDS,
             timestampLabel = "5m ago",
-            isRead = false
+            isRead = false,
+            targetMatchId = "match_405"
         ),
         AppNotification(
             id = "notif_2",

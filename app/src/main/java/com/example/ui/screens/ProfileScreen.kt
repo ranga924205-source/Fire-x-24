@@ -45,6 +45,7 @@ fun ProfileScreen(
     onOpenLeaderboard: () -> Unit,
     onOpenSupport: () -> Unit,
     onOpenAdmin: () -> Unit,
+    onRefreshAdminVerification: () -> Unit = {},
     onLogout: () -> Unit
 ) {
     BackHandler(onBack = onBack)
@@ -180,10 +181,13 @@ fun ProfileScreen(
                 ProfileMenuRow("24×7 Support", "WhatsApp, Telegram & dispute desk", Icons.Rounded.SupportAgent, KgWhatsapp, "profile_support_row", onOpenSupport)
                 ProfileMenuRow("Privacy Policy", "Data safety, fair-play & account terms", Icons.Rounded.Shield, Color(0xFF0284C7), "profile_privacy_row", onClick = { showPrivacyDialog = true })
                 ProfileMenuRow("About Us", "About FIREx24 tournaments & app info", Icons.Rounded.Info, Color(0xFF7C3AED), "profile_about_row", onClick = { showAboutDialog = true })
-                val isOwnerAdmin = user.isAdmin && com.example.data.AuthAccountStore.isAdminEmail(user.email)
+                val isOwnerEmail = com.example.data.AuthAccountStore.isAdminEmail(user.email)
+                val isOwnerAdmin = user.isAdmin && isOwnerEmail
                 val isActiveStaff = state.staffMembers.any { it.isActive && it.email.equals(user.email, ignoreCase = true) }
                 if (isOwnerAdmin) {
                     ProfileMenuRow("Admin Panel", "Manage matches, rooms, users & rules", Icons.Rounded.AdminPanelSettings, KgRedDeep, "profile_admin_row", onOpenAdmin)
+                } else if (isOwnerEmail) {
+                    ProfileMenuRow("Unlock Admin Panel", "Tap after verifying your email in Gmail", Icons.Rounded.MarkEmailRead, Color(0xFFD97706), "profile_verify_admin_row", onRefreshAdminVerification)
                 } else if (isActiveStaff) {
                     ProfileMenuRow("Staff Panel", "Manage your assigned sections & matches", Icons.Rounded.Badge, Color(0xFF0F766E), "profile_staff_row", onOpenAdmin)
                 }

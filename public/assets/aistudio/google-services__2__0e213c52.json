@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "624977451625",
+    "project_id": "fire-c75d5",
+    "storage_bucket": "fire-c75d5.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:624977451625:android:0ef982453a8442a531a0f8",
+        "android_client_info": {
+          "package_name": "com.aistudio.khelgalli.krqpxz"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDdrxq-lt27fWiUzTv6_qaeUPuB_Y4MqIo"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

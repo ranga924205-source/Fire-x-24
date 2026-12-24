@@ -78,9 +78,12 @@ fun AuthScreen(
         email: String,
         password: String,
         promoCode: String
-    ) -> AuthResult,
-    onSignIn: (email: String, password: String) -> AuthResult,
-    onResetPassword: (phone: String, email: String, newPassword: String) -> AuthResult
+    ) -> Unit,
+    onSignIn: (email: String, password: String) -> Unit,
+    onSendResetEmail: (email: String, onComplete: (Result<Unit>) -> Unit) -> Unit,
+    isAuthLoading: Boolean = false,
+    authErrorMessage: String? = null,
+    onClearError: () -> Unit = {}
 ) {
     var isSignUp by remember(startOnSignUp) { mutableStateOf(startOnSignUp) }
     var showTermsDialog by remember { mutableStateOf(false) }
@@ -88,6 +91,7 @@ fun AuthScreen(
     var showForgotDialog by remember { mutableStateOf(false) }
 
     BackHandler(enabled = isSignUp != startOnSignUp) {
+        onClearError()
         isSignUp = startOnSignUp
     }
 
@@ -115,13 +119,19 @@ fun AuthScreen(
                     onSubmit = onSignUp,
                     onOpenTerms = { showTermsDialog = true },
                     onOpenPrivacy = { showPrivacyDialog = true },
-                    onSwitchToLogin = { isSignUp = false }
+                    onSwitchToLogin = { onClearError(); isSignUp = false },
+                    isAuthLoading = isAuthLoading,
+                    authErrorMessage = authErrorMessage,
+                    onClearError = onClearError
                 )
             } else {
                 LoginForm(
                     onSubmit = onSignIn,
                     onForgotPassword = { showForgotDialog = true },
-                    onSwitchToSignUp = { isSignUp = true }
+                    onSwitchToSignUp = { onClearError(); isSignUp = true },
+                    isAuthLoading = isAuthLoading,
+                    authErrorMessage = authErrorMessage,
+                    onClearError = onClearError
                 )
             }
         }
@@ -146,7 +156,7 @@ fun AuthScreen(
     if (showForgotDialog) {
         ForgotPasswordDialog(
             onDismiss = { showForgotDialog = false },
-            onResetPassword = onResetPassword
+            onSendResetEmail = onSendResetEmail
         )
     }
 }
@@ -161,10 +171,13 @@ private fun SignUpForm(
         email: String,
         password: String,
         promoCode: String
-    ) -> AuthResult,
+    ) -> Unit,
     onOpenTerms: () -> Unit,
     onOpenPrivacy: () -> Unit,
-    onSwitchToLogin: () -> Unit
+    onSwitchToLogin: () -> Unit,
+    isAuthLoading: Boolean,
+    authErrorMessage: String?,
+    onClearError: () -> Unit
 ) {
     val focusManager = LocalFocusManager.current
     var firstName by remember { mutableStateOf("") }
@@ -176,6 +189,8 @@ private fun SignUpForm(
     var promoCode by remember { mutableStateOf("") }
     var showPassword by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+
+    val displayedError = authErrorMessage ?: errorMessage
 
     val isReady = remember(firstName, lastName, username, phone, email, password) {
         firstName.trim().isNotEmpty() &&
@@ -194,13 +209,11 @@ private fun SignUpForm(
     )
 
     fun attemptSignUp() {
+        if (isAuthLoading) return
         focusManager.clearFocus()
-        val result = onSubmit(firstName, lastName, username, phone, email, password, promoCode)
-        if (result is AuthResult.Error) {
-            errorMessage = result.message
-        } else {
-            errorMessage = null
-        }
+        errorMessage = null
+        onClearError()
+        onSubmit(firstName, lastName, username, phone, email, password, promoCode)
     }
 
     Column(
@@ -361,8 +374,8 @@ private fun SignUpForm(
                 .testTag("signup_promo_input")
         )
 
-        AnimatedVisibility(visible = errorMessage != null) {
-            errorMessage?.let { msg ->
+        AnimatedVisibility(visible = displayedError != null) {
+            displayedError?.let { msg ->
                 AuthErrorBanner(message = msg, modifier = Modifier.padding(top = 14.dp))
             }
         }
@@ -417,10 +430,13 @@ private fun SignUpForm(
 
         Button(
             onClick = { attemptSignUp() },
+            enabled = !isAuthLoading,
             shape = RoundedCornerShape(12.dp),
             colors = ButtonDefaults.buttonColors(
                 containerColor = buttonColor,
-                contentColor = Color.White
+                contentColor = Color.White,
+                disabledContainerColor = AuthDisabledButton,
+                disabledContentColor = Color.White
             ),
             elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp, pressedElevation = 0.dp),
             modifier = Modifier
@@ -428,13 +444,21 @@ private fun SignUpForm(
                 .height(52.dp)
                 .testTag("signup_submit_button")
         ) {
-            Text(
-                text = "SIGN UP",
-                fontFamily = InterFontFamily,
-                fontWeight = FontWeight.Bold,
-                fontSize = 15.sp,
-                letterSpacing = 0.7.sp
-            )
+            if (isAuthLoading) {
+                CircularProgressIndicator(
+                    color = Color.White,
+                    strokeWidth = 2.2.dp,
+                    modifier = Modifier.size(20.dp)
+                )
+            } else {
+                Text(
+                    text = "SIGN UP",
+                    fontFamily = InterFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 15.sp,
+                    letterSpacing = 0.7.sp
+                )
+            }
         }
 
         Spacer(modifier = Modifier.height(18.dp))
@@ -469,15 +493,20 @@ private fun SignUpForm(
 
 @Composable
 private fun LoginForm(
-    onSubmit: (email: String, password: String) -> AuthResult,
+    onSubmit: (email: String, password: String) -> Unit,
     onForgotPassword: () -> Unit,
-    onSwitchToSignUp: () -> Unit
+    onSwitchToSignUp: () -> Unit,
+    isAuthLoading: Boolean,
+    authErrorMessage: String?,
+    onClearError: () -> Unit
 ) {
     val focusManager = LocalFocusManager.current
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var showPassword by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+
+    val displayedError = authErrorMessage ?: errorMessage
 
     val isReady = remember(email, password) {
         val clean = email.trim()
@@ -491,13 +520,11 @@ private fun LoginForm(
     )
 
     fun attemptLogin() {
+        if (isAuthLoading) return
         focusManager.clearFocus()
-        val result = onSubmit(email, password)
-        if (result is AuthResult.Error) {
-            errorMessage = result.message
-        } else {
-            errorMessage = null
-        }
+        errorMessage = null
+        onClearError()
+        onSubmit(email, password)
     }
 
     Column(
@@ -596,8 +623,8 @@ private fun LoginForm(
             )
         }
 
-        AnimatedVisibility(visible = errorMessage != null) {
-            errorMessage?.let { msg ->
+        AnimatedVisibility(visible = displayedError != null) {
+            displayedError?.let { msg ->
                 AuthErrorBanner(message = msg, modifier = Modifier.padding(bottom = 14.dp))
             }
         }
@@ -606,10 +633,13 @@ private fun LoginForm(
 
         Button(
             onClick = { attemptLogin() },
+            enabled = !isAuthLoading,
             shape = RoundedCornerShape(12.dp),
             colors = ButtonDefaults.buttonColors(
                 containerColor = buttonColor,
-                contentColor = Color.White
+                contentColor = Color.White,
+                disabledContainerColor = AuthDisabledButton,
+                disabledContentColor = Color.White
             ),
             elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp, pressedElevation = 0.dp),
             modifier = Modifier
@@ -617,13 +647,21 @@ private fun LoginForm(
                 .height(52.dp)
                 .testTag("login_submit_button")
         ) {
-            Text(
-                text = "LOGIN",
-                fontFamily = InterFontFamily,
-                fontWeight = FontWeight.Bold,
-                fontSize = 15.sp,
-                letterSpacing = 0.7.sp
-            )
+            if (isAuthLoading) {
+                CircularProgressIndicator(
+                    color = Color.White,
+                    strokeWidth = 2.2.dp,
+                    modifier = Modifier.size(20.dp)
+                )
+            } else {
+                Text(
+                    text = "LOGIN",
+                    fontFamily = InterFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 15.sp,
+                    letterSpacing = 0.7.sp
+                )
+            }
         }
 
         Spacer(modifier = Modifier.height(22.dp))
@@ -838,12 +876,11 @@ private fun PolicyInfoDialog(
 @Composable
 private fun ForgotPasswordDialog(
     onDismiss: () -> Unit,
-    onResetPassword: (phone: String, email: String, newPassword: String) -> AuthResult
+    onSendResetEmail: (email: String, onComplete: (Result<Unit>) -> Unit) -> Unit
 ) {
-    var phone by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
-    var newPassword by remember { mutableStateOf("") }
     var errorMsg by remember { mutableStateOf<String?>(null) }
+    var isSending by remember { mutableStateOf(false) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -859,7 +896,7 @@ private fun ForgotPasswordDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "Verify your registered Gmail and phone number to set a new password.",
+                    text = "Enter your registered Gmail address and we will send you a Firebase password reset link.",
                     fontFamily = InterFontFamily,
                     fontSize = 13.sp,
                     color = AuthSubtitleGray
@@ -872,40 +909,32 @@ private fun ForgotPasswordDialog(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                     modifier = Modifier.fillMaxWidth()
                 )
-                AuthInputField(
-                    value = phone,
-                    onValueChange = { phone = it.filter(Char::isDigit).take(10); errorMsg = null },
-                    placeholder = "Phone Number",
-                    leadingIcon = Icons.Rounded.Phone,
-                    prefixText = "+91",
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                AuthInputField(
-                    value = newPassword,
-                    onValueChange = { newPassword = it; errorMsg = null },
-                    placeholder = "New Password (min 6)",
-                    leadingIcon = Icons.Rounded.Lock,
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    modifier = Modifier.fillMaxWidth()
-                )
                 errorMsg?.let { AuthErrorBanner(message = it) }
             }
         },
         confirmButton = {
             Button(
+                enabled = !isSending,
                 onClick = {
-                    when (val res = onResetPassword(phone, email, newPassword)) {
-                        is AuthResult.Success -> onDismiss()
-                        is AuthResult.Error -> errorMsg = res.message
+                    isSending = true
+                    errorMsg = null
+                    onSendResetEmail(email) { res ->
+                        isSending = false
+                        res.fold(
+                            onSuccess = { onDismiss() },
+                            onFailure = { err -> errorMsg = err.message ?: "Failed to send reset link." }
+                        )
                     }
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = KgRedPrimary),
                 shape = RoundedCornerShape(10.dp),
                 modifier = Modifier.testTag("reset_password_confirm_btn")
             ) {
-                Text("Update", fontWeight = FontWeight.Bold, color = Color.White)
+                Text(
+                    if (isSending) "Sending..." else "Send Link",
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White
+                )
             }
         },
         dismissButton = {

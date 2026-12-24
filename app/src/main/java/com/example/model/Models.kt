@@ -46,6 +46,7 @@ enum class TransactionStatus(val label: String) {
 }
 
 enum class NotificationType {
+    GENERAL,
     TOURNAMENT,
     ROOM_CREDS,
     OFFER,
@@ -113,7 +114,9 @@ data class Tournament(
     val customRules: List<String> = emptyList(),
     val players: List<PlayerSlot> = emptyList(),
     val results: List<MatchResultRow> = emptyList(),
-    val isReopened: Boolean = false
+    val isReopened: Boolean = false,
+    val refundedUserIds: List<String> = emptyList(),
+    val autoRenewed: Boolean = false
 ) {
     val playersCount: Int get() = players.size
     val displayedPlayersCount: Int get() = (players.size + fakeJoinedCount).coerceAtMost(maxPlayers)
@@ -185,8 +188,47 @@ data class AppNotification(
     val message: String,
     val type: NotificationType,
     val timestampLabel: String,
-    val isRead: Boolean = false
-)
+    val isRead: Boolean = false,
+    val targetMatchId: String = "",
+    val targetUserIds: List<String> = emptyList(),
+    val targetUserEmails: List<String> = emptyList(),
+    val category: String = "",
+    val severity: String = "info",
+    val link: String = ""
+) {
+    val isBroadcast: Boolean
+        get() = targetMatchId.isBlank() && targetUserIds.isEmpty() && targetUserEmails.isEmpty()
+
+    val resolvedCategory: String
+        get() = category.trim().lowercase().ifBlank {
+            when (type) {
+                NotificationType.GENERAL -> "general"
+                NotificationType.ROOM_CREDS -> "room"
+                NotificationType.WALLET -> "wallet"
+                NotificationType.OFFER -> "offer"
+                NotificationType.ALERT -> "alert"
+                NotificationType.FAIRPLAY -> "fairplay"
+                NotificationType.TOURNAMENT -> "tournament"
+            }
+        }
+
+    val resolvedSeverity: String
+        get() = severity.trim().lowercase().ifBlank {
+            when (type) {
+                NotificationType.ROOM_CREDS -> "success"
+                NotificationType.ALERT, NotificationType.FAIRPLAY -> "warning"
+                else -> "info"
+            }
+        }
+
+    fun isVisibleTo(user: User, joinedMatchIds: Set<String>, extraUserId: String = ""): Boolean {
+        if (isBroadcast) return true
+        val emailLower = user.email.trim().lowercase()
+        return (targetUserIds.isNotEmpty() && (user.id in targetUserIds || (extraUserId.isNotBlank() && extraUserId in targetUserIds))) ||
+            (targetUserEmails.isNotEmpty() && emailLower.isNotBlank() && emailLower in targetUserEmails) ||
+            (targetMatchId.isNotBlank() && targetMatchId in joinedMatchIds)
+    }
+}
 
 data class RuleSection(
     val key: String,

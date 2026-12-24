@@ -51,6 +51,7 @@ import com.example.ui.theme.KgRedPrimary
 import com.example.ui.theme.OutfitFontFamily
 
 private data class ParticipantResultDraft(
+    val userId: String = "",
     val username: String,
     val ign: String,
     val phone: String,
@@ -59,6 +60,8 @@ private data class ParticipantResultDraft(
     val killsText: String,
     val rankText: String,
     val winningText: String,
+    val won: Boolean = false,
+    val isRefunded: Boolean = false,
     val manualWinOverride: Boolean = false
 )
 
@@ -356,7 +359,7 @@ fun AdminMatchResultsView(state: KhelGalliDataState, vm: KhelGalliViewModel) {
 }
 
 @Composable
-private fun MatchUploadResultDetailView(
+internal fun MatchUploadResultDetailView(
     match: Tournament,
     state: KhelGalliDataState,
     vm: KhelGalliViewModel,
@@ -373,6 +376,7 @@ private fun MatchUploadResultDetailView(
     var noteText by remember(match.id) { mutableStateOf(match.resultNote) }
     var playerQuery by remember(match.id) { mutableStateOf("") }
     var showAddPlayerDialog by remember { mutableStateOf(false) }
+    var refundTargetDraft by remember { mutableStateOf<ParticipantResultDraft?>(null) }
 
     val multiPhotoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickMultipleVisualMedia()
@@ -392,6 +396,7 @@ private fun MatchUploadResultDetailView(
     var drafts by remember(match.id) {
         val usersByName = state.allUsers.associateBy { it.username.lowercase() }
         val resultsByName = match.results.associateBy { it.username.lowercase() }
+        val refundedKeys = match.refundedUserIds.map { it.lowercase() }.toSet()
         val list = mutableListOf<ParticipantResultDraft>()
         val seen = mutableSetOf<String>()
 
@@ -400,8 +405,11 @@ private fun MatchUploadResultDetailView(
             seen.add(key)
             val prev = resultsByName[key]
             val user = usersByName[key]
+            val resolvedUid = user?.id ?: p.userId.ifBlank { p.username }
+            val refunded = resolvedUid.lowercase() in refundedKeys || key in refundedKeys
             list.add(
                 ParticipantResultDraft(
+                    userId = resolvedUid,
                     username = p.username,
                     ign = p.ign,
                     phone = user?.phone ?: "",
@@ -409,8 +417,10 @@ private fun MatchUploadResultDetailView(
                     gameId = user?.ign ?: p.ign,
                     killsText = (prev?.kills ?: 0).toString(),
                     rankText = (prev?.rank ?: 0).toString(),
-                    winningText = (prev?.winnings ?: 0).toString(),
-                    manualWinOverride = prev != null
+                    winningText = if (refunded) "0" else (prev?.winnings ?: 0).toString(),
+                    won = !refunded && (prev?.rank == 1),
+                    isRefunded = refunded,
+                    manualWinOverride = prev != null || refunded
                 )
             )
         }
@@ -419,8 +429,11 @@ private fun MatchUploadResultDetailView(
             val key = r.username.lowercase()
             if (key !in seen) {
                 val user = usersByName[key]
+                val resolvedUid = user?.id ?: r.username
+                val refunded = resolvedUid.lowercase() in refundedKeys || key in refundedKeys
                 list.add(
                     ParticipantResultDraft(
+                        userId = resolvedUid,
                         username = r.username,
                         ign = r.ign,
                         phone = user?.phone ?: "",
@@ -428,13 +441,19 @@ private fun MatchUploadResultDetailView(
                         gameId = user?.ign ?: r.ign,
                         killsText = r.kills.toString(),
                         rankText = r.rank.toString(),
-                        winningText = r.winnings.toString(),
+                        winningText = if (refunded) "0" else r.winnings.toString(),
+                        won = !refunded && r.rank == 1,
+                        isRefunded = refunded,
                         manualWinOverride = true
                     )
                 )
             }
         }
         mutableStateOf<List<ParticipantResultDraft>>(list.toList())
+    }
+
+    val liveRefundedKeys = remember(match.refundedUserIds) {
+        match.refundedUserIds.map { it.lowercase() }.toSet()
     }
 
     val totalDistributed = remember(drafts) {
@@ -724,13 +743,15 @@ private fun MatchUploadResultDetailView(
                         Text("Game ID", fontSize = 11.5.sp, fontWeight = FontWeight.ExtraBold, color = AdminTextPrimary, modifier = Modifier.width(86.dp))
                         Text("Kills", fontSize = 11.5.sp, fontWeight = FontWeight.ExtraBold, color = AdminTextPrimary, modifier = Modifier.width(66.dp))
                         Text("Rank", fontSize = 11.5.sp, fontWeight = FontWeight.ExtraBold, color = AdminTextPrimary, modifier = Modifier.width(66.dp))
-                        Text("Win ₹", fontSize = 11.5.sp, fontWeight = FontWeight.ExtraBold, color = AdminTextPrimary, modifier = Modifier.width(78.dp))
+                        Text("Winning (Edit)", fontSize = 11.5.sp, fontWeight = FontWeight.ExtraBold, color = AdminTextPrimary, modifier = Modifier.width(96.dp))
+                        Text("Won", fontSize = 11.5.sp, fontWeight = FontWeight.ExtraBold, color = AdminTextPrimary, textAlign = TextAlign.Center, modifier = Modifier.width(52.dp))
+                        Text("Refund", fontSize = 11.5.sp, fontWeight = FontWeight.ExtraBold, color = AdminTextPrimary, textAlign = TextAlign.Center, modifier = Modifier.width(96.dp))
                     }
 
                     if (visibleDrafts.isEmpty()) {
                         Box(
                             modifier = Modifier
-                                .width(550.dp)
+                                .width(716.dp)
                                 .padding(horizontal = 12.dp, vertical = 20.dp),
                             contentAlignment = Alignment.CenterStart
                         ) {
@@ -835,6 +856,9 @@ private fun MatchUploadResultDetailView(
                                     },
                                     modifier = Modifier.width(66.dp).padding(end = 6.dp)
                                 )
+                                val isRowRefunded = row.isRefunded ||
+                                    row.userId.lowercase() in liveRefundedKeys ||
+                                    row.username.lowercase() in liveRefundedKeys
                                 CompactNumberCell(
                                     value = row.winningText,
                                     onValueChange = { v ->
@@ -848,8 +872,83 @@ private fun MatchUploadResultDetailView(
                                             }
                                         }
                                     },
-                                    modifier = Modifier.width(78.dp)
+                                    modifier = Modifier.width(96.dp).padding(end = 6.dp)
                                 )
+                                Box(
+                                    modifier = Modifier.width(52.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Checkbox(
+                                        checked = row.won && !isRowRefunded,
+                                        enabled = !isRowRefunded,
+                                        onCheckedChange = { checked ->
+                                            if (rowIdx >= 0) {
+                                                val curKills = row.killsText.toIntOrNull() ?: 0
+                                                val nextRank = if (checked) 1 else {
+                                                    val cur = row.rankText.toIntOrNull() ?: 0
+                                                    if (cur == 1) 0 else cur
+                                                }
+                                                val autoWin = computeAutoWinning(curKills, nextRank)
+                                                drafts = drafts.toMutableList().also {
+                                                    it[rowIdx] = row.copy(
+                                                        won = checked,
+                                                        rankText = nextRank.toString(),
+                                                        winningText = if (row.manualWinOverride) row.winningText else autoWin.toString()
+                                                    )
+                                                }
+                                            }
+                                        },
+                                        colors = CheckboxDefaults.colors(
+                                            checkedColor = Color(0xFF16A34A),
+                                            uncheckedColor = AdminCardBorderStrong,
+                                            checkmarkColor = Color.White
+                                        ),
+                                        modifier = Modifier.testTag("result_won_checkbox_${row.slot}")
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier.width(96.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (isRowRefunded) {
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(50))
+                                                .background(Color(0xFFDCFCE7))
+                                                .border(1.dp, Color(0xFF86EFAC), RoundedCornerShape(50))
+                                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                                                .testTag("result_refunded_badge_${row.slot}")
+                                        ) {
+                                            Text(
+                                                text = "Refunded",
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = Color(0xFF15803D)
+                                            )
+                                        }
+                                    } else {
+                                        OutlinedButton(
+                                            onClick = { refundTargetDraft = row },
+                                            shape = RoundedCornerShape(50),
+                                            border = BorderStroke(1.2.dp, KgRedPrimary),
+                                            colors = ButtonDefaults.outlinedButtonColors(
+                                                containerColor = Color.White,
+                                                contentColor = KgRedPrimary
+                                            ),
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                            modifier = Modifier
+                                                .minimumInteractiveComponentSize()
+                                                .heightIn(min = 38.dp)
+                                                .testTag("result_refund_btn_${row.slot}")
+                                        ) {
+                                            Text(
+                                                text = "Refund",
+                                                fontSize = 11.5.sp,
+                                                fontWeight = FontWeight.ExtraBold
+                                            )
+                                        }
+                                    }
+                                }
                             }
                             HorizontalDivider(color = AdminCardBorder, thickness = 0.7.dp)
                         }
@@ -957,7 +1056,7 @@ private fun MatchUploadResultDetailView(
                 Spacer(modifier = Modifier.height(10.dp))
 
                 Text(
-                    text = "Saves screenshots, credits winning prizes to player wallets, updates leaderboard, and marks the match Completed.",
+                    text = "Saves screenshots, credits winning prizes to player wallets, completes the match, and automatically creates tomorrow's match at the same time (even if players were refunded).",
                     fontSize = 11.5.sp,
                     fontWeight = FontWeight.Medium,
                     color = AdminTextMuted,
@@ -994,8 +1093,10 @@ private fun MatchUploadResultDetailView(
                         val k = newKills.toIntOrNull() ?: 0
                         val r = newRank.toIntOrNull() ?: 0
                         val autoWin = computeAutoWinning(k, r)
-                        val phone = state.allUsers.find { it.username.equals(newUser.trim(), true) }?.phone ?: ""
+                        val matchedUser = state.allUsers.find { it.username.equals(newUser.trim(), true) }
+                        val phone = matchedUser?.phone ?: ""
                         drafts = drafts + ParticipantResultDraft(
+                            userId = matchedUser?.id ?: newUser.trim(),
                             username = newUser.trim(),
                             ign = newIgn.trim().ifBlank { newUser.trim() },
                             phone = phone,
@@ -1004,6 +1105,7 @@ private fun MatchUploadResultDetailView(
                             killsText = k.toString(),
                             rankText = r.toString(),
                             winningText = autoWin.toString(),
+                            won = r == 1,
                             manualWinOverride = false
                         )
                         showAddPlayerDialog = false
@@ -1014,6 +1116,92 @@ private fun MatchUploadResultDetailView(
             },
             dismissButton = {
                 TextButton(onClick = { showAddPlayerDialog = false }) { Text("Cancel", color = AdminTextMuted) }
+            }
+        )
+    }
+
+    // Confirm Player Entry Fee Refund Dialog (Deposit Wallet, NOT Winning Balance)
+    refundTargetDraft?.let { target ->
+        AlertDialog(
+            onDismissRequest = { refundTargetDraft = null },
+            containerColor = Color.White,
+            title = {
+                Text(
+                    text = "Refund Entry Fee?",
+                    fontWeight = FontWeight.ExtraBold,
+                    color = AdminTextPrimary
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "${target.username} (${target.ign.ifBlank { target.username }})",
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = AdminTextPrimary
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = Color(0xFFFFF1F2),
+                        border = BorderStroke(1.dp, Color(0xFFFECDD3)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = "Refund Amount: ₹${match.entryFee}",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = KgRedPrimary
+                            )
+                            Text(
+                                text = "Credits back to the player's Deposit Wallet (NOT Winning Balance) and records it under Admin Panel → Refunds.",
+                                fontSize = 12.sp,
+                                color = AdminTextMuted
+                            )
+                        }
+                    }
+                    Text(
+                        text = "Press OK to confirm refund.",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = AdminTextPrimary
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        vm.refundMatchPlayer(
+                            matchId = match.id,
+                            userId = target.userId,
+                            username = target.username
+                        )
+                        val idx = drafts.indexOfFirst { it.username == target.username && it.slot == target.slot }
+                        if (idx >= 0) {
+                            drafts = drafts.toMutableList().also {
+                                it[idx] = it[idx].copy(
+                                    isRefunded = true,
+                                    won = false,
+                                    winningText = "0",
+                                    manualWinOverride = true
+                                )
+                            }
+                        }
+                        refundTargetDraft = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = KgRedPrimary),
+                    modifier = Modifier.testTag("confirm_player_refund_ok_btn")
+                ) {
+                    Text("OK", color = Color.White, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { refundTargetDraft = null }) {
+                    Text("Cancel", color = AdminTextMuted, fontWeight = FontWeight.SemiBold)
+                }
             }
         )
     }

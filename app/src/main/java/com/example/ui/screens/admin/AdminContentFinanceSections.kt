@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -411,40 +412,6 @@ fun AdminLeaderboardManageView(state: KhelGalliDataState, vm: KhelGalliViewModel
                         }
                     }
                 }
-            }
-        }
-    }
-}
-
-@Composable
-fun AdminNotificationsView(state: KhelGalliDataState, vm: KhelGalliViewModel) {
-    var title by remember { mutableStateOf("") }
-    var message by remember { mutableStateOf("") }
-    LazyColumn(
-        modifier = Modifier.fillMaxSize().background(AdminBackgroundBrush),
-        contentPadding = PaddingValues(14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        item { AdminSectionHeader("Send Notification", "Broadcast alerts to all players") }
-        item {
-            AdminWhiteCard {
-                OutlinedTextField(title, { title = it }, label = { Text("Notification Title") }, colors = adminDarkFieldColors(), singleLine = true, modifier = Modifier.fillMaxWidth())
-                Spacer(modifier = Modifier.height(6.dp))
-                OutlinedTextField(message, { message = it }, label = { Text("Message Body") }, colors = adminDarkFieldColors(), minLines = 2, modifier = Modifier.fillMaxWidth())
-                Spacer(modifier = Modifier.height(10.dp))
-                Button(
-                    onClick = { vm.sendNotification(title, message, NotificationType.TOURNAMENT); title = ""; message = "" },
-                    enabled = title.isNotBlank() && message.isNotBlank(),
-                    colors = ButtonDefaults.buttonColors(containerColor = AdminCoral),
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp)
-                ) { Text("Send Broadcast", color = Color.White, fontWeight = FontWeight.Bold) }
-            }
-        }
-        items(state.notifications, key = { it.id }) { n ->
-            AdminWhiteCard {
-                Text(n.title, fontWeight = FontWeight.ExtraBold, fontSize = 13.5.sp, color = AdminTextPrimary)
-                Text(n.message, fontSize = 11.5.sp, color = AdminTextMuted)
-                Text(n.timestampLabel, fontSize = 10.sp, color = AdminSkyStrip)
             }
         }
     }

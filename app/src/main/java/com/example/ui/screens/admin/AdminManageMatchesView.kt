@@ -53,6 +53,7 @@ private enum class AdminMatchStatusFilter(val label: String) {
 fun AdminManageMatchesView(
     state: KhelGalliDataState,
     vm: KhelGalliViewModel,
+    isOwnerAdmin: Boolean = true,
     onCreateNewMatch: () -> Unit,
     onEditMatch: (Tournament) -> Unit
 ) {
@@ -64,6 +65,7 @@ fun AdminManageMatchesView(
     var showQuickGenerate by remember { mutableStateOf(false) }
     var viewingMatchId by remember { mutableStateOf<String?>(null) }
     var cancellingMatch by remember { mutableStateOf<Tournament?>(null) }
+    var deletingMatch by remember { mutableStateOf<Tournament?>(null) }
     var pendingBulkAction by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }
 
     val viewingMatch = remember(viewingMatchId, state.tournaments) {
@@ -109,77 +111,105 @@ fun AdminManageMatchesView(
                     color = AdminTextPrimary
                 )
 
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    BulkActionChip(
-                        label = "Cancel All Active (refund)",
-                        bgColor = Color(0xFFFACC15),
-                        contentColor = Color(0xFF1F1300),
-                        icon = Icons.Rounded.WarningAmber,
-                        onClick = {
-                            pendingBulkAction = "Cancel all active matches and auto-refund joined players?" to {
-                                vm.cancelAllActiveMatchesWithRefund()
+                if (isOwnerAdmin) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        BulkActionChip(
+                            label = "Cancel All Active (refund)",
+                            bgColor = Color(0xFFFACC15),
+                            contentColor = Color(0xFF1F1300),
+                            icon = Icons.Rounded.WarningAmber,
+                            onClick = {
+                                pendingBulkAction = "Cancel all active matches and auto-refund joined players?" to {
+                                    vm.cancelAllActiveMatchesWithRefund()
+                                }
                             }
-                        }
-                    )
-                    BulkActionChip(
-                        label = "Delete All Upcoming",
-                        bgColor = KgRedPrimary,
-                        contentColor = Color.White,
-                        onClick = {
-                            pendingBulkAction = "Delete all Upcoming matches?" to {
-                                vm.deleteMatchesByStatus(MatchStatus.UPCOMING)
+                        )
+                        BulkActionChip(
+                            label = "Delete All Upcoming",
+                            bgColor = KgRedPrimary,
+                            contentColor = Color.White,
+                            onClick = {
+                                pendingBulkAction = "Delete all Upcoming matches?" to {
+                                    vm.deleteMatchesByStatus(MatchStatus.UPCOMING)
+                                }
                             }
-                        }
-                    )
-                    BulkActionChip(
-                        label = "Delete All Ongoing",
-                        bgColor = KgRedPrimary,
-                        contentColor = Color.White,
-                        onClick = {
-                            pendingBulkAction = "Delete all Ongoing/Live matches?" to {
-                                vm.deleteMatchesByStatus(MatchStatus.ONGOING)
+                        )
+                        BulkActionChip(
+                            label = "Delete All Ongoing",
+                            bgColor = KgRedPrimary,
+                            contentColor = Color.White,
+                            onClick = {
+                                pendingBulkAction = "Delete all Ongoing/Live matches?" to {
+                                    vm.deleteMatchesByStatus(MatchStatus.ONGOING)
+                                }
                             }
-                        }
-                    )
-                    BulkActionChip(
-                        label = "Delete All Results",
-                        bgColor = KgRedPrimary,
-                        contentColor = Color.White,
-                        onClick = {
-                            pendingBulkAction = "Delete all Completed result matches?" to {
-                                vm.deleteMatchesByStatus(MatchStatus.COMPLETED)
+                        )
+                        BulkActionChip(
+                            label = "Delete All Results",
+                            bgColor = KgRedPrimary,
+                            contentColor = Color.White,
+                            onClick = {
+                                pendingBulkAction = "Delete all Completed result matches?" to {
+                                    vm.deleteMatchesByStatus(MatchStatus.COMPLETED)
+                                }
                             }
-                        }
-                    )
-                    BulkActionChip(
-                        label = "Delete All Cancelled",
-                        bgColor = KgRedPrimary,
-                        contentColor = Color.White,
-                        onClick = {
-                            pendingBulkAction = "Delete all Cancelled matches?" to {
-                                vm.deleteMatchesByStatus(MatchStatus.CANCELLED)
+                        )
+                        BulkActionChip(
+                            label = "Delete All Cancelled",
+                            bgColor = KgRedPrimary,
+                            contentColor = Color.White,
+                            onClick = {
+                                pendingBulkAction = "Delete all Cancelled matches?" to {
+                                    vm.deleteMatchesByStatus(MatchStatus.CANCELLED)
+                                }
                             }
+                        )
+                        BulkActionChip(
+                            label = "Quick Generate",
+                            bgColor = Color(0xFFFFE4E6),
+                            contentColor = Color(0xFFBE123C),
+                            icon = Icons.Rounded.Bolt,
+                            borderColor = Color(0xFFFDA4AF),
+                            onClick = { showQuickGenerate = true }
+                        )
+                        BulkActionChip(
+                            label = "+ Create New Match",
+                            bgColor = Color(0xFF16A34A),
+                            contentColor = Color.White,
+                            onClick = onCreateNewMatch,
+                            modifier = Modifier.testTag("manage_matches_create_btn")
+                        )
+                    }
+                } else {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = Color(0xFFFFF7ED),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFFED7AA)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Lock,
+                                contentDescription = "Staff mode",
+                                tint = Color(0xFFEA580C),
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = "Staff Mode: Only Room ID/Password & Cancel Match actions are enabled.",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(0xFF9A3412)
+                            )
                         }
-                    )
-                    BulkActionChip(
-                        label = "Quick Generate",
-                        bgColor = Color(0xFFFFE4E6),
-                        contentColor = Color(0xFFBE123C),
-                        icon = Icons.Rounded.Bolt,
-                        borderColor = Color(0xFFFDA4AF),
-                        onClick = { showQuickGenerate = true }
-                    )
-                    BulkActionChip(
-                        label = "+ Create New Match",
-                        bgColor = Color(0xFF16A34A),
-                        contentColor = Color.White,
-                        onClick = onCreateNewMatch,
-                        modifier = Modifier.testTag("manage_matches_create_btn")
-                    )
+                    }
                 }
             }
         }
@@ -343,7 +373,8 @@ fun AdminManageMatchesView(
                         Text("Time", fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, color = AdminTextPrimary, modifier = Modifier.width(152.dp))
                         Text("Slots", fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, color = AdminTextPrimary, modifier = Modifier.width(64.dp))
                         Text("Status", fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, color = AdminTextPrimary, modifier = Modifier.width(106.dp))
-                        Text("Actions", fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, color = AdminTextPrimary, modifier = Modifier.width(276.dp))
+                        val actionsWidth = if (isOwnerAdmin) 276.dp else 120.dp
+                        Text("Actions", fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, color = AdminTextPrimary, modifier = Modifier.width(actionsWidth))
                     }
 
                     if (filteredMatches.isEmpty()) {
@@ -433,44 +464,49 @@ fun AdminManageMatchesView(
                                         )
                                     }
                                 }
+                                val actionsWidth = if (isOwnerAdmin) 276.dp else 120.dp
                                 Row(
-                                    modifier = Modifier.width(276.dp),
+                                    modifier = Modifier.width(actionsWidth),
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     TableIconActionButton(
                                         icon = Icons.Rounded.Visibility,
                                         bgColor = Color(0xFF2563EB),
-                                        contentDescription = "Room ID and result",
+                                        contentDescription = "Room ID and password",
                                         onClick = { viewingMatchId = match.id }
                                     )
-                                    TableIconActionButton(
-                                        icon = Icons.Rounded.Edit,
-                                        bgColor = Color(0xFFF59E0B),
-                                        contentDescription = "Edit match",
-                                        onClick = { onEditMatch(match) }
-                                    )
-                                    TableIconActionButton(
-                                        icon = Icons.Rounded.ContentCopy,
-                                        bgColor = Color(0xFF0D9488),
-                                        contentDescription = "Duplicate match",
-                                        onClick = { vm.duplicateMatch(match.id) }
-                                    )
-                                    TableTextActionButton(
-                                        text = "+1d",
-                                        bgColor = Color(0xFF6366F1),
-                                        contentColor = Color.White,
-                                        onClick = { vm.shiftMatchByOneDay(match.id) }
-                                    )
+                                    if (isOwnerAdmin) {
+                                        TableIconActionButton(
+                                            icon = Icons.Rounded.Edit,
+                                            bgColor = Color(0xFFF59E0B),
+                                            contentDescription = "Edit match",
+                                            onClick = { onEditMatch(match) }
+                                        )
+                                        TableIconActionButton(
+                                            icon = Icons.Rounded.ContentCopy,
+                                            bgColor = Color(0xFF0D9488),
+                                            contentDescription = "Duplicate match",
+                                            onClick = { vm.duplicateMatch(match.id) }
+                                        )
+                                        TableTextActionButton(
+                                            text = "+1d",
+                                            bgColor = Color(0xFF6366F1),
+                                            contentColor = Color.White,
+                                            onClick = { vm.shiftMatchByOneDay(match.id) }
+                                        )
+                                    }
                                     TableCancelActionButton(
                                         onClick = { cancellingMatch = match }
                                     )
-                                    TableIconActionButton(
-                                        icon = Icons.Rounded.DeleteOutline,
-                                        bgColor = Color(0xFFDC2626),
-                                        contentDescription = "Delete match",
-                                        onClick = { vm.deleteMatch(match.id) }
-                                    )
+                                    if (isOwnerAdmin) {
+                                        TableIconActionButton(
+                                            icon = Icons.Rounded.DeleteOutline,
+                                            bgColor = Color(0xFFDC2626),
+                                            contentDescription = "Delete match",
+                                            onClick = { deletingMatch = match }
+                                        )
+                                    }
                                 }
                             }
                             HorizontalDivider(color = AdminCardBorder, thickness = 0.8.dp)
@@ -492,10 +528,57 @@ fun AdminManageMatchesView(
                 Button(
                     onClick = { action(); pendingBulkAction = null },
                     colors = ButtonDefaults.buttonColors(containerColor = KgRedPrimary)
-                ) { Text("Confirm", color = Color.White, fontWeight = FontWeight.Bold) }
+                ) { Text("OK", color = Color.White, fontWeight = FontWeight.Bold) }
             },
             dismissButton = {
                 TextButton(onClick = { pendingBulkAction = null }) { Text("Cancel", color = AdminTextMuted) }
+            }
+        )
+    }
+
+    // Confirm Single Match Delete Dialog (Owner Admin only)
+    deletingMatch?.let { m ->
+        AlertDialog(
+            onDismissRequest = { deletingMatch = null },
+            containerColor = Color.White,
+            title = {
+                Text(
+                    "Delete Match #${m.matchNumber}?",
+                    fontWeight = FontWeight.ExtraBold,
+                    color = AdminTextPrimary
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = m.title,
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = AdminTextPrimary
+                    )
+                    Text(
+                        text = "This will permanently delete this match from all devices. Press OK to confirm.",
+                        fontSize = 12.5.sp,
+                        color = AdminTextMuted
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        vm.deleteMatch(m.id)
+                        deletingMatch = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFDC2626)),
+                    modifier = Modifier.testTag("confirm_delete_match_ok_btn")
+                ) {
+                    Text("OK", color = Color.White, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deletingMatch = null }) {
+                    Text("Cancel", color = AdminTextMuted, fontWeight = FontWeight.SemiBold)
+                }
             }
         )
     }
@@ -900,7 +983,7 @@ private fun MatchRoomResultDialog(
                         }
                     }
                     Text(
-                        text = "User ko 5 min pehle ya update ke turant baad dikh jayega.",
+                        text = "Only players who joined this match (${match.playersCount} joined) will receive the Room ID & Password notification.",
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.Medium,
                         color = AdminTextMuted

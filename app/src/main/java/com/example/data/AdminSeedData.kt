@@ -4,9 +4,54 @@ import com.example.model.*
 
 object AdminSeedData {
     val noteReviews = listOf(
-        NoteReviewItem("nr_1", "PRO_ARJUN", "Bermuda Evening #412", "Submitted screenshot for 2nd place finish, kills verified = 6.", "Pending", "12m ago"),
-        NoteReviewItem("nr_2", "SNIPER_RAJ", "CS 4v4 Clash #198", "Opponent exited during round 3. Requesting match review.", "Pending", "40m ago"),
-        NoteReviewItem("nr_3", "KAVYA_FF", "Lone Wolf #87", "Room password worked late by 1 minute.", "Approved", "2h ago")
+        NoteReviewItem(
+            id = "nr_1",
+            username = "Sk Sahidul",
+            matchTitle = "CLASH SQUAD 1 VS 1",
+            note = "A BOT - Room not join ❌",
+            status = "Reopened",
+            timestamp = "12/24/2026, 5:06:44 PM",
+            matchId = "match_406",
+            matchNumber = 406,
+            staffName = "Sk Sahidul",
+            staffPhone = "9339468056"
+        ),
+        NoteReviewItem(
+            id = "nr_2",
+            username = "Sk Sahidul",
+            matchTitle = "BERMUDA EVENING CUP",
+            note = "⚠️ winning screenshot send to cc",
+            status = "Resolved",
+            timestamp = "12/24/2026, 3:18:10 PM",
+            matchId = "match_408",
+            matchNumber = 408,
+            staffName = "Sk Sahidul",
+            staffPhone = "9339468056"
+        ),
+        NoteReviewItem(
+            id = "nr_3",
+            username = "Sk Sahidul",
+            matchTitle = "PURGATORY MIDNIGHT CUP",
+            note = "⚠️ Host room galat banaya tha",
+            status = "Pending",
+            timestamp = "12/24/2026, 1:42:00 PM",
+            matchId = "match_405",
+            matchNumber = 405,
+            staffName = "Sk Sahidul",
+            staffPhone = "9339468056"
+        ),
+        NoteReviewItem(
+            id = "nr_4",
+            username = "NXT_WARRIOR",
+            matchTitle = "LONE WOLF 1 VS 1",
+            note = "Player requested HUD POV check on customer support.",
+            status = "Pending",
+            timestamp = "12/24/2026, 12:10:00 PM",
+            matchId = "match_404",
+            matchNumber = 404,
+            staffName = "NXT_WARRIOR",
+            staffPhone = "9876543210"
+        )
     )
 
     val refunds = listOf(
