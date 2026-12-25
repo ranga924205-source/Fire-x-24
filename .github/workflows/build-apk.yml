@@ -132,7 +132,7 @@ jobs:
           "$APKSIGNER" verify --min-sdk-version 24 --verbose "$FINAL_APK"
           "$ZIPALIGN" -c -P 16 4 "$FINAL_APK"
           if [ -n "$AAPT2" ]; then
-            "$AAPT2" dump badging "$FINAL_APK" | head -n 10
+            "$AAPT2" dump badging "$FINAL_APK" | sed -n '1,10p'
           fi
           ls -lh "$FINAL_APK"
 
