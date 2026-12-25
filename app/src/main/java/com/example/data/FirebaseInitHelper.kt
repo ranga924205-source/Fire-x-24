@@ -2,13 +2,16 @@ package com.example.data
 
 import android.content.Context
 import android.util.Log
-import com.example.R
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
 
 /**
  * Guarantees FirebaseApp is initialized reliably across cold starts, OEM ROMs,
  * and split/exported APK launches using the google-services.json generated resources.
+ *
+ * Uses dynamic resource lookup (getIdentifier) instead of compile-time R.string.google_*
+ * references so CI builds never fail with unresolved references when google-services.json
+ * is supplied externally.
  */
 object FirebaseInitHelper {
     private const val TAG = "FireX24Firebase"
@@ -39,19 +42,15 @@ object FirebaseInitHelper {
                     return autoInit
                 }
 
-                // 2) Fallback: construct FirebaseOptions explicitly from generated resources.
-                val appId = appContext.getString(R.string.google_app_id).trim()
-                val apiKey = appContext.getString(R.string.google_api_key).trim()
-                val projectId = appContext.getString(R.string.project_id).trim()
-                val senderId = runCatching {
-                    appContext.getString(R.string.gcm_defaultSenderId).trim()
-                }.getOrDefault("")
-                val storageBucket = runCatching {
-                    appContext.getString(R.string.google_storage_bucket).trim()
-                }.getOrDefault("")
+                // 2) Fallback: construct FirebaseOptions dynamically from generated resources.
+                val appId = safeString(appContext, "google_app_id")
+                val apiKey = safeString(appContext, "google_api_key")
+                val projectId = safeString(appContext, "project_id")
+                val senderId = safeString(appContext, "gcm_defaultSenderId")
+                val storageBucket = safeString(appContext, "google_storage_bucket")
 
                 if (appId.isBlank() || apiKey.isBlank() || projectId.isBlank()) {
-                    val msg = "Firebase config missing from app resources."
+                    val msg = "google-services.json missing in this APK build. Add app/google-services.json before building."
                     lastInitError = msg
                     Log.e(TAG, msg)
                     return null
@@ -74,6 +73,15 @@ object FirebaseInitHelper {
                 Log.e(TAG, "Firebase initialization failed: $msg", t)
                 null
             }
+        }
+    }
+
+    private fun safeString(context: Context, name: String): String {
+        return try {
+            val resId = context.resources.getIdentifier(name, "string", context.packageName)
+            if (resId != 0) context.getString(resId).trim() else ""
+        } catch (_: Throwable) {
+            ""
         }
     }
 }

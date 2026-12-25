@@ -101,6 +101,23 @@ jobs:
 
           keytool -list -keystore debug.keystore -storepass android -alias androiddebugkey
 
+          if [ -s "app/google-services.json" ]; then
+            echo "Found app/google-services.json"
+          elif [ -n "${GOOGLE_SERVICES_JSON:-}" ]; then
+            printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+            echo "Restored app/google-services.json from GOOGLE_SERVICES_JSON secret"
+          elif [ -s "public/assets/aistudio/google-services__2__0e213c52.json" ]; then
+            cp "public/assets/aistudio/google-services__2__0e213c52.json" "app/google-services.json"
+            echo "Copied app/google-services.json from public/assets/aistudio/google-services__2__0e213c52.json"
+          elif [ -s "public/assets/aistudio/google-services__1__0e213c52.json" ]; then
+            cp "public/assets/aistudio/google-services__1__0e213c52.json" "app/google-services.json"
+            echo "Copied app/google-services.json from public/assets/aistudio/google-services__1__0e213c52.json"
+          else
+            echo "::warning::app/google-services.json is missing! Add app/google-services.json to GitHub (or GOOGLE_SERVICES_JSON secret) so Firebase Auth & Firestore work in the APK."
+          fi
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+
       - name: Build Debug APK
         shell: bash
         run: ./gradlew :app:assembleDebug --no-daemon --stacktrace
