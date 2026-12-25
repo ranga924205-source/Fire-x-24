@@ -6,6 +6,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.AuthAccountStore
 import com.example.data.AuthResult
+import com.example.data.FirebaseInitHelper
 import com.example.data.FirebaseSyncRepository
 import com.example.data.KhelGalliDataState
 import com.example.data.KhelGalliRepository
@@ -45,11 +46,35 @@ class KhelGalliViewModel(application: Application) : AndroidViewModel(applicatio
         "firex24_notif_prefs",
         Context.MODE_PRIVATE
     )
-    private val firebaseSync: FirebaseSyncRepository? = try {
-        FirebaseSyncRepository()
-    } catch (_: Exception) {
-        null
+    @Volatile
+    private var firebaseSyncInstance: FirebaseSyncRepository? = null
+
+    private fun resolveFirebaseSync(): FirebaseSyncRepository? {
+        firebaseSyncInstance?.let { return it }
+        val app = getApplication<Application>()
+        FirebaseInitHelper.ensureInitialized(app) ?: return null
+        return try {
+            FirebaseSyncRepository(app).also {
+                firebaseSyncInstance = it
+            }
+        } catch (t: Throwable) {
+            android.util.Log.e("FireX24Firebase", "Failed creating FirebaseSyncRepository", t)
+            null
+        }
     }
+
+    private fun unavailableFirebaseMessage(): String {
+        val reason = FirebaseInitHelper.lastInitError?.takeIf { it.isNotBlank() }
+        return if (reason != null) {
+            "Firebase connection error: $reason"
+        } else {
+            "Firebase is unavailable right now. Please check your internet and try again."
+        }
+    }
+
+    private val firebaseSync: FirebaseSyncRepository?
+        get() = resolveFirebaseSync()
+
     private var firestoreSyncJobs: List<Job> = emptyList()
     val dataState: StateFlow<KhelGalliDataState> = repository.state
 
@@ -75,22 +100,24 @@ class KhelGalliViewModel(application: Application) : AndroidViewModel(applicatio
                     }
                 }
         }
-        firebaseSync?.currentFirebaseUser?.let { existingUser ->
-            val initialVerifiedAdmin =
-                existingUser.isEmailVerified && AuthAccountStore.isAdminEmail(existingUser.email.orEmpty())
-            startFirestoreListeners(existingUser.uid, initialVerifiedAdmin)
-            syncCurrentFcmToken(existingUser.uid)
-            viewModelScope.launch {
-                val verifiedNow = firebaseSync.refreshVerificationStatus(existingUser)
-                val refreshedUser = firebaseSync.currentFirebaseUser ?: existingUser
-                val emailNow = refreshedUser.email.orEmpty()
-                val isVerifiedAdminNow = verifiedNow && AuthAccountStore.isAdminEmail(emailNow)
-                val res = firebaseSync.ensureUserProfileExists(refreshedUser)
-                res.onSuccess { profile ->
-                    repository.applyFirebaseUser(profile, isVerifiedAdminNow, fallbackEmail = emailNow)
-                }
-                if (isVerifiedAdminNow != initialVerifiedAdmin) {
-                    startFirestoreListeners(refreshedUser.uid, isVerifiedAdminNow)
+        resolveFirebaseSync()?.let { sync ->
+            sync.currentFirebaseUser?.let { existingUser ->
+                val initialVerifiedAdmin =
+                    existingUser.isEmailVerified && AuthAccountStore.isAdminEmail(existingUser.email.orEmpty())
+                startFirestoreListeners(existingUser.uid, initialVerifiedAdmin)
+                syncCurrentFcmToken(existingUser.uid)
+                viewModelScope.launch {
+                    val verifiedNow = sync.refreshVerificationStatus(existingUser)
+                    val refreshedUser = sync.currentFirebaseUser ?: existingUser
+                    val emailNow = refreshedUser.email.orEmpty()
+                    val isVerifiedAdminNow = verifiedNow && AuthAccountStore.isAdminEmail(emailNow)
+                    val res = sync.ensureUserProfileExists(refreshedUser)
+                    res.onSuccess { profile ->
+                        repository.applyFirebaseUser(profile, isVerifiedAdminNow, fallbackEmail = emailNow)
+                    }
+                    if (isVerifiedAdminNow != initialVerifiedAdmin) {
+                        startFirestoreListeners(refreshedUser.uid, isVerifiedAdminNow)
+                    }
                 }
             }
         }
@@ -110,7 +137,7 @@ class KhelGalliViewModel(application: Application) : AndroidViewModel(applicatio
     ) {
         if (_authLoading.value) return
         val sync = firebaseSync ?: run {
-            _authError.value = "Firebase is unavailable right now."
+            _authError.value = unavailableFirebaseMessage()
             return
         }
         viewModelScope.launch {
@@ -144,7 +171,7 @@ class KhelGalliViewModel(application: Application) : AndroidViewModel(applicatio
     fun signInWithFirebaseEmail(email: String, password: String) {
         if (_authLoading.value) return
         val sync = firebaseSync ?: run {
-            _authError.value = "Firebase is unavailable right now."
+            _authError.value = unavailableFirebaseMessage()
             return
         }
         viewModelScope.launch {
@@ -177,7 +204,7 @@ class KhelGalliViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun refreshAdminVerification() {
         val sync = firebaseSync ?: run {
-            showToast("Firebase is unavailable right now.")
+            showToast(unavailableFirebaseMessage())
             return
         }
         val fbUser = sync.currentFirebaseUser ?: run {
@@ -209,7 +236,7 @@ class KhelGalliViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun sendPasswordResetEmail(email: String, onComplete: (Result<Unit>) -> Unit) {
         val sync = firebaseSync ?: run {
-            onComplete(Result.failure(IllegalStateException("Firebase is unavailable right now.")))
+            onComplete(Result.failure(IllegalStateException(unavailableFirebaseMessage())))
             return
         }
         viewModelScope.launch {

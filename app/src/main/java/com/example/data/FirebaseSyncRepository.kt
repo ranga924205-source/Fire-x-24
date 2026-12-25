@@ -1,5 +1,6 @@
 package com.example.data
 
+import android.content.Context
 import com.example.model.AppConfig
 import com.example.model.RefundItem
 import com.example.model.Tournament
@@ -25,15 +26,32 @@ import java.util.UUID
  * - Cloud Firestore (default database)
  * - Firebase Cloud Messaging token persistence
  */
-class FirebaseSyncRepository {
-    private val db: FirebaseFirestore = FirebaseFirestore.getInstance()
-    private val auth: FirebaseAuth = FirebaseAuth.getInstance()
+class FirebaseSyncRepository(private val appContext: Context? = null) {
+    private fun ensureReady() {
+        appContext?.let { FirebaseInitHelper.ensureInitialized(it) }
+    }
+
+    private val db: FirebaseFirestore
+        get() {
+            ensureReady()
+            return FirebaseFirestore.getInstance()
+        }
+
+    private val auth: FirebaseAuth
+        get() {
+            ensureReady()
+            return FirebaseAuth.getInstance()
+        }
 
     val currentFirebaseUser: FirebaseUser?
-        get() = auth.currentUser
+        get() = try {
+            auth.currentUser
+        } catch (_: Throwable) {
+            null
+        }
 
     private fun requireUserId(): String =
-        auth.currentUser?.uid ?: throw IllegalStateException("Please sign in first.")
+        currentFirebaseUser?.uid ?: throw IllegalStateException("Please sign in first.")
 
     private fun sanitizeDocId(raw: String): String =
         raw.replace(Regex("[^a-zA-Z0-9_-]"), "_").take(120).ifEmpty {
@@ -246,6 +264,9 @@ class FirebaseSyncRepository {
             "ERROR_USER_DISABLED" -> "This account has been disabled. Contact support."
             "ERROR_TOO_MANY_REQUESTS" -> "Too many attempts. Please wait a moment and try again."
             "ERROR_NETWORK_REQUEST_FAILED" -> "Network error. Check your internet connection."
+            "ERROR_OPERATION_NOT_ALLOWED" -> "Email/Password sign-in is disabled in Firebase Console. Enable it in Authentication → Sign-in method."
+            "ERROR_INVALID_API_KEY" -> "Invalid Firebase API key. Please check google-services.json."
+            "ERROR_APP_NOT_AUTHORIZED" -> "This app is not authorized for Firebase project fire-c75d5."
             else -> e.localizedMessage?.takeIf { it.isNotBlank() } ?: "Authentication failed. Please try again."
         }
     }

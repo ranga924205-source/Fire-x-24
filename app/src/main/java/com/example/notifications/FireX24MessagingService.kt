@@ -25,6 +25,7 @@ class FireX24MessagingService : FirebaseMessagingService() {
     override fun onNewToken(token: String) {
         super.onNewToken(token)
         Log.d(TAG, "FCM token refreshed")
+        com.example.data.FirebaseInitHelper.ensureInitialized(this)
         val uid = try {
             FirebaseAuth.getInstance().currentUser?.uid
         } catch (_: Exception) {
