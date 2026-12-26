@@ -64,6 +64,17 @@ fun JoinMatchScreen(
     var slotIgns by remember(match.id) { mutableStateOf<Map<Int, String>>(emptyMap()) }
     var limitNotice by remember(match.id) { mutableStateOf<String?>(null) }
 
+    LaunchedEffect(takenSlots) {
+        val conflicts = selectedSlots.filter { it in takenSlots }
+        if (conflicts.isNotEmpty()) {
+            selectedSlots = selectedSlots.filterNot { it in takenSlots }
+            limitNotice = "Slot ${conflicts.joinToString(", ") { "#$it" }} was just taken by another player."
+            if (selectedSlots.isEmpty() && step == 1) {
+                step = 0
+            }
+        }
+    }
+
     BackHandler {
         if (step == 1) {
             step = 0

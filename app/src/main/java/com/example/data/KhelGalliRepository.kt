@@ -219,6 +219,59 @@ class KhelGalliRepository {
         return Result.success("Joined ${match.title} — Slot $slotListLabel")
     }
 
+    fun rollbackJoinMatch(previousMatch: Tournament, previousUser: User, addedSlotNums: Set<Int>) {
+        _state.update { s ->
+            val currentMatch = s.tournaments.find { it.id == previousMatch.id }
+            val nextMatches = if (currentMatch != null) {
+                s.tournaments.map { t ->
+                    if (t.id == previousMatch.id) {
+                        t.copy(
+                            players = t.players.filterNot {
+                                it.userId == previousUser.id && it.slot in addedSlotNums
+                            }
+                        )
+                    } else t
+                }
+            } else s.tournaments
+            val restoredUsers = s.allUsers.map { if (it.id == previousUser.id) previousUser else it }
+            s.copy(
+                currentUser = if (s.currentUser.id == previousUser.id) previousUser else s.currentUser,
+                allUsers = restoredUsers,
+                tournaments = nextMatches
+            )
+        }
+    }
+
+    fun updateTournamentBannerUri(matchId: String, localUri: String) {
+        if (localUri.isBlank()) return
+        _state.update { s ->
+            s.copy(
+                tournaments = s.tournaments.map { t ->
+                    if (t.id == matchId && t.bannerImageUrl != localUri) t.copy(bannerImageUrl = localUri) else t
+                }
+            )
+        }
+    }
+
+    fun updateTournamentResultMedia(
+        matchId: String,
+        resultImageUrl: String,
+        resultScreenshots: List<String>
+    ) {
+        _state.update { s ->
+            s.copy(
+                tournaments = s.tournaments.map { t ->
+                    if (t.id == matchId) {
+                        t.copy(
+                            resultImageUrl = resultImageUrl.ifBlank { t.resultImageUrl },
+                            resultScreenshots = if (resultScreenshots.isNotEmpty()) resultScreenshots else t.resultScreenshots
+                        )
+                    } else t
+                }
+            )
+        }
+    }
+
     fun addMoney(amount: Double, gateway: String): Result<String> {
         if (amount < 10.0) {
             return Result.failure(IllegalArgumentException("Minimum deposit amount is ₹10"))
@@ -741,16 +794,94 @@ class KhelGalliRepository {
     }
 
     fun applyRemoteAppConfig(remote: FsAppConfig) {
+        val allowClear = remote.updatedAtMs > 0L
+        fun pick(remoteVal: String, localVal: String): String =
+            if (allowClear) remoteVal else remoteVal.ifBlank { localVal }
+
+        _state.update { s ->
+            val cur = s.appConfig
+            s.copy(
+                appConfig = cur.copy(
+                    supportUrl = pick(remote.supportUrl, cur.supportUrl),
+                    aiFallbackSupportUrl = pick(remote.aiFallbackSupportUrl, cur.aiFallbackSupportUrl),
+                    whatsappChatUrl = pick(remote.whatsappChatUrl, cur.whatsappChatUrl),
+                    whatsappGroupUrl = pick(remote.whatsappGroupUrl, cur.whatsappGroupUrl),
+                    whatsappChannelUrl = pick(remote.whatsappChannelUrl, cur.whatsappChannelUrl),
+                    supportTelegram = pick(remote.telegramUrl, cur.supportTelegram),
+                    supportWhatsapp = pick(remote.supportWhatsapp, cur.supportWhatsapp),
+                    supportEmail = pick(remote.supportEmail, cur.supportEmail),
+                    supportPhone = pick(remote.supportPhone, cur.supportPhone),
+                    instagramUrl = pick(remote.instagramUrl, cur.instagramUrl),
+                    youtubeUrl = pick(remote.youtubeUrl, cur.youtubeUrl),
+                    websiteUrl = pick(remote.websiteUrl, cur.websiteUrl),
+                    apkUrl = pick(remote.apkUrl, cur.apkUrl),
+                    tutorialVideoUrl = pick(remote.tutorialVideoUrl, cur.tutorialVideoUrl),
+                    freeTaskVideoUrl = pick(remote.freeTaskVideoUrl, cur.freeTaskVideoUrl),
+                    promoBannerLinkUrl = pick(remote.promoBannerLinkUrl, cur.promoBannerLinkUrl),
+                    marqueeText = pick(remote.marqueeText, cur.marqueeText),
+                    latestVersion = remote.latestVersion.ifBlank { cur.latestVersion },
+                    updateMessage = remote.updateMessage.ifBlank { cur.updateMessage },
+                    forceUpdate = remote.forceUpdate ?: cur.forceUpdate,
+                    maintenanceMode = remote.maintenanceMode ?: cur.maintenanceMode,
+                    minWithdrawal = remote.minWithdrawal ?: cur.minWithdrawal,
+                    newUserBonus = remote.newUserBonus ?: cur.newUserBonus,
+                    referralBonus = remote.referralBonus ?: cur.referralBonus
+                )
+            )
+        }
+    }
+
+    fun buildAdminContentSnapshot(updatedAtMs: Long = System.currentTimeMillis()): AdminContentSnapshot {
+        val s = _state.value
+        return AdminContentSnapshot(
+            appConfig = s.appConfig,
+            adminExtra = s.adminExtra,
+            banners = s.banners,
+            homeFeaturedModes = s.homeFeaturedModes,
+            gameModes = s.gameModes,
+            matchBanners = s.matchBanners,
+            gameHubs = s.gameHubs,
+            topUpDeals = s.topUpDeals,
+            challenges = s.challenges,
+            ruleSections = s.ruleSections,
+            paymentMethods = s.paymentMethods,
+            redeemCodes = s.redeemCodes,
+            earnTasks = s.earnTasks,
+            staffMembers = s.staffMembers,
+            playerBadges = s.playerBadges,
+            leaderboard = s.leaderboard,
+            noteReviews = s.noteReviews,
+            supportTickets = s.supportTickets,
+            disputes = s.disputes,
+            updatedAtMs = updatedAtMs
+        )
+    }
+
+    fun applyAdminContentSnapshot(
+        snapshot: AdminContentSnapshot,
+        preserveAppConfig: Boolean = false
+    ) {
         _state.update { s ->
             s.copy(
-                appConfig = s.appConfig.copy(
-                    supportUrl = remote.supportUrl.ifBlank { s.appConfig.supportUrl },
-                    whatsappChatUrl = remote.whatsappChatUrl.ifBlank { s.appConfig.whatsappChatUrl },
-                    whatsappChannelUrl = remote.whatsappChannelUrl.ifBlank { s.appConfig.whatsappChannelUrl },
-                    supportTelegram = remote.telegramUrl.ifBlank { s.appConfig.supportTelegram },
-                    instagramUrl = remote.instagramUrl.ifBlank { s.appConfig.instagramUrl },
-                    youtubeUrl = remote.youtubeUrl.ifBlank { s.appConfig.youtubeUrl }
-                )
+                appConfig = if (preserveAppConfig) s.appConfig else snapshot.appConfig,
+                adminExtra = snapshot.adminExtra,
+                banners = snapshot.banners,
+                homeFeaturedModes = snapshot.homeFeaturedModes,
+                gameModes = snapshot.gameModes,
+                matchBanners = snapshot.matchBanners,
+                gameHubs = snapshot.gameHubs,
+                topUpDeals = snapshot.topUpDeals,
+                challenges = snapshot.challenges,
+                ruleSections = snapshot.ruleSections,
+                paymentMethods = snapshot.paymentMethods,
+                redeemCodes = snapshot.redeemCodes,
+                earnTasks = snapshot.earnTasks,
+                staffMembers = snapshot.staffMembers,
+                playerBadges = snapshot.playerBadges,
+                leaderboard = snapshot.leaderboard,
+                noteReviews = snapshot.noteReviews,
+                supportTickets = snapshot.supportTickets,
+                disputes = snapshot.disputes
             )
         }
     }

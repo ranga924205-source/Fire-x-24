@@ -2,6 +2,8 @@ package com.example.data
 
 import android.content.Context
 import com.example.model.AppConfig
+import com.example.model.MatchStatus
+import com.example.model.PlayerSlot
 import com.example.model.RefundItem
 import com.example.model.Tournament
 import com.google.firebase.auth.FirebaseAuth
@@ -467,17 +469,52 @@ class FirebaseSyncRepository(private val appContext: Context? = null) {
         }
     }
 
-    suspend fun syncAppConfig(config: AppConfig): Result<Unit> {
+    suspend fun fetchAppConfigOnce(): FsAppConfig? {
+        val path = "app_config/$CONFIG_DOC_ID"
+        return try {
+            val snap = db.collection("app_config").document(CONFIG_DOC_ID).get().await()
+            snap.toObject(FsAppConfig::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.GET, path)
+            null
+        }
+    }
+
+    suspend fun syncAppConfig(
+        config: AppConfig,
+        updatedAtMs: Long = System.currentTimeMillis()
+    ): Result<Unit> {
         val path = "app_config/$CONFIG_DOC_ID"
         return try {
             val data = hashMapOf<String, Any>(
                 "appName" to "FireX24",
                 "supportUrl" to config.supportUrl.trim().take(500),
+                "aiFallbackSupportUrl" to config.aiFallbackSupportUrl.trim().take(500),
                 "whatsappChatUrl" to config.whatsappChatUrl.trim().take(500),
+                "whatsappGroupUrl" to config.whatsappGroupUrl.trim().take(500),
                 "whatsappChannelUrl" to config.whatsappChannelUrl.trim().take(500),
                 "telegramUrl" to config.supportTelegram.trim().take(500),
+                "supportWhatsapp" to config.supportWhatsapp.trim().take(120),
+                "supportEmail" to config.supportEmail.trim().take(200),
+                "supportPhone" to config.supportPhone.trim().take(60),
                 "instagramUrl" to config.instagramUrl.trim().take(500),
                 "youtubeUrl" to config.youtubeUrl.trim().take(500),
+                "websiteUrl" to config.websiteUrl.trim().take(500),
+                "apkUrl" to config.apkUrl.trim().take(500),
+                "tutorialVideoUrl" to config.tutorialVideoUrl.trim().take(500),
+                "freeTaskVideoUrl" to config.freeTaskVideoUrl.trim().take(500),
+                "promoBannerLinkUrl" to config.promoBannerLinkUrl.trim().take(500),
+                "marqueeText" to config.marqueeText.trim().take(400),
+                "latestVersion" to config.latestVersion.trim().take(30),
+                "updateMessage" to config.updateMessage.trim().take(500),
+                "forceUpdate" to config.forceUpdate,
+                "maintenanceMode" to config.maintenanceMode,
+                "minWithdrawal" to config.minWithdrawal,
+                "newUserBonus" to config.newUserBonus,
+                "referralBonus" to config.referralBonus,
+                "updatedAtMs" to updatedAtMs,
                 "updatedAt" to FieldValue.serverTimestamp()
             )
             db.collection("app_config").document(CONFIG_DOC_ID).set(data).await()
@@ -487,6 +524,94 @@ class FirebaseSyncRepository(private val appContext: Context? = null) {
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.WRITE, path)
             Result.failure(e)
+        }
+    }
+
+    fun observeAdminContentJson(): Flow<Pair<String, Long>?> {
+        val path = "app_config/$CONTENT_STATE_DOC_ID"
+        return db.collection("app_config")
+            .document(CONTENT_STATE_DOC_ID)
+            .snapshots()
+            .map { snapshot ->
+                val json = snapshot.getString("json") ?: return@map null
+                val updatedMs = snapshot.getLong("updatedAtMs") ?: 0L
+                json to updatedMs
+            }
+            .catch { e ->
+                if (e is CancellationException) throw e
+                handleFirestoreError(e, OperationType.GET, path)
+                emit(null)
+            }
+    }
+
+    suspend fun fetchAdminContentJsonOnce(): Pair<String, Long>? {
+        val path = "app_config/$CONTENT_STATE_DOC_ID"
+        return try {
+            val snap = db.collection("app_config").document(CONTENT_STATE_DOC_ID).get().await()
+            val json = snap.getString("json") ?: return null
+            val updatedMs = snap.getLong("updatedAtMs") ?: 0L
+            json to updatedMs
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.GET, path)
+            null
+        }
+    }
+
+    suspend fun saveAdminContentJson(json: String, updatedAtMs: Long): Result<Unit> {
+        val path = "app_config/$CONTENT_STATE_DOC_ID"
+        return try {
+            val data = hashMapOf<String, Any>(
+                "json" to json,
+                "updatedAtMs" to updatedAtMs,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            db.collection("app_config").document(CONTENT_STATE_DOC_ID).set(data).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun uploadAdminMedia(hash: String, base64: String): Result<Unit> {
+        val docId = "media_${sanitizeDocId(hash)}"
+        val path = "app_config/$docId"
+        return try {
+            val docRef = db.collection("app_config").document(docId)
+            val existing = runCatching { docRef.get().await() }.getOrNull()
+            if (existing != null && existing.exists()) {
+                return Result.success(Unit)
+            }
+            val data = hashMapOf<String, Any>(
+                "mime" to "image/jpeg",
+                "data" to base64,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            docRef.set(data).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun fetchAdminMedia(hash: String): String? {
+        val docId = "media_${sanitizeDocId(hash)}"
+        val path = "app_config/$docId"
+        return try {
+            val snap = db.collection("app_config").document(docId).get().await()
+            snap.getString("data")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.GET, path)
+            null
         }
     }
 
@@ -508,11 +633,75 @@ class FirebaseSyncRepository(private val appContext: Context? = null) {
                 "createdAt" to FieldValue.serverTimestamp()
             )
             db.collection("announcements").document(safeId).set(data).await()
+            if (active) {
+                runCatching {
+                    val others = db.collection("announcements").get().await().documents
+                    val batch = db.batch()
+                    var hasUpdates = false
+                    others.forEach { doc ->
+                        if (doc.id != safeId && doc.getBoolean("active") == true) {
+                            batch.update(doc.reference, "active", false)
+                            hasUpdates = true
+                        }
+                    }
+                    if (hasUpdates) batch.commit().await()
+                }
+            }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun setActiveAnnouncementRemote(activeId: String): Result<Unit> {
+        val safeId = sanitizeDocId(activeId)
+        val path = "announcements/$safeId"
+        return try {
+            val docs = db.collection("announcements").get().await().documents
+            val batch = db.batch()
+            docs.forEach { doc ->
+                batch.update(doc.reference, "active", doc.id == safeId)
+            }
+            batch.commit().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun setAnnouncementActiveFlagRemote(id: String, active: Boolean): Result<Unit> {
+        val safeId = sanitizeDocId(id)
+        val path = "announcements/$safeId"
+        return try {
+            if (active) {
+                return setActiveAnnouncementRemote(safeId)
+            }
+            db.collection("announcements").document(safeId).update("active", false).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteAnnouncementRemote(id: String): Result<Unit> {
+        val safeId = sanitizeDocId(id)
+        val path = "announcements/$safeId"
+        return try {
+            db.collection("announcements").document(safeId).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
             Result.failure(e)
         }
     }
@@ -597,61 +786,349 @@ class FirebaseSyncRepository(private val appContext: Context? = null) {
             }
     }
 
+    suspend fun fetchTournamentsOnce(): List<FsTournament> {
+        val path = TOURNAMENTS_COLLECTION
+        return try {
+            val snap = db.collection(path)
+                .orderBy("matchNumber", Query.Direction.DESCENDING)
+                .limit(80)
+                .get()
+                .await()
+            snap.documents.mapNotNull {
+                it.toObject(FsTournament::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.LIST, path)
+            emptyList()
+        }
+    }
+
+    /**
+     * Atomically appends player slots inside a Firestore transaction so concurrent
+     * players joining the same match NEVER overwrite each other or double-book a slot.
+     */
+    suspend fun joinMatchSlotsTransaction(
+        matchId: String,
+        newSlots: List<PlayerSlot>,
+        joiningUserId: String,
+        fallbackMatch: Tournament?
+    ): Result<Unit> {
+        val safeId = sanitizeDocId(matchId)
+        val path = "$TOURNAMENTS_COLLECTION/$safeId"
+        val docRef = db.collection(TOURNAMENTS_COLLECTION).document(safeId)
+        return try {
+            db.runTransaction { tx ->
+                val snap = tx.get(docRef)
+                if (!snap.exists()) {
+                    val base = fallbackMatch
+                        ?: throw IllegalStateException("Match not found on server.")
+                    val merged = (base.players.filterNot { p -> newSlots.any { it.slot == p.slot } } + newSlots)
+                        .sortedBy { it.slot }
+                    tx.set(docRef, tournamentToMap(base.copy(players = merged)))
+                    return@runTransaction null
+                }
+
+                val statusStr = snap.getString("status").orEmpty().uppercase()
+                if (statusStr.isNotBlank() && statusStr != MatchStatus.UPCOMING.name) {
+                    throw IllegalStateException("This match is no longer open for joining.")
+                }
+
+                val maxPlayers = (snap.getLong("maxPlayers") ?: 100L).toInt().coerceAtLeast(2)
+                @Suppress("UNCHECKED_CAST")
+                val existingRaw = (snap.get("players") as? List<Map<String, Any?>>) ?: emptyList()
+                val existing = existingRaw.mapNotNull { row ->
+                    val slotNum = (row["slot"] as? Number)?.toInt() ?: return@mapNotNull null
+                    hashMapOf<String, Any>(
+                        "userId" to (row["userId"]?.toString().orEmpty()),
+                        "username" to (row["username"]?.toString().orEmpty()),
+                        "ign" to (row["ign"]?.toString().orEmpty()),
+                        "slot" to slotNum
+                    )
+                }.toMutableList()
+
+                if (existing.any { it["userId"] == joiningUserId }) {
+                    throw IllegalStateException("You have already joined this match.")
+                }
+
+                val takenSlots = existing.map { (it["slot"] as Number).toInt() }.toSet()
+                for (slot in newSlots) {
+                    if (slot.slot !in 1..maxPlayers) {
+                        throw IllegalStateException("Invalid slot #${slot.slot}.")
+                    }
+                    if (slot.slot in takenSlots) {
+                        throw IllegalStateException("Slot #${slot.slot} was just taken by another player!")
+                    }
+                }
+
+                newSlots.forEach { slot ->
+                    existing.add(
+                        hashMapOf(
+                            "userId" to slot.userId,
+                            "username" to slot.username,
+                            "ign" to slot.ign,
+                            "slot" to slot.slot
+                        )
+                    )
+                }
+                existing.sortBy { (it["slot"] as Number).toInt() }
+                tx.update(
+                    docRef,
+                    mapOf(
+                        "players" to existing,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                null
+            }.await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Partial update for Room ID & Password so Admin/Staff updates go live immediately
+     * without ever overwriting players who joined moments earlier.
+     */
+    suspend fun updateTournamentRoomCreds(
+        matchId: String,
+        roomId: String,
+        roomPassword: String,
+        fallbackMatch: Tournament? = null
+    ): Result<Unit> {
+        val safeId = sanitizeDocId(matchId)
+        val path = "$TOURNAMENTS_COLLECTION/$safeId"
+        val docRef = db.collection(TOURNAMENTS_COLLECTION).document(safeId)
+        return try {
+            docRef.update(
+                hashMapOf<String, Any>(
+                    "roomId" to roomId.trim().take(60),
+                    "roomPassword" to roomPassword.trim().take(60),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val isMissing = e.message?.contains("NOT_FOUND", ignoreCase = true) == true
+            if (isMissing && fallbackMatch != null) {
+                return syncTournament(fallbackMatch.copy(roomId = roomId.trim(), roomPassword = roomPassword.trim()))
+            }
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateTournamentStatus(matchId: String, status: MatchStatus): Result<Unit> {
+        val safeId = sanitizeDocId(matchId)
+        val path = "$TOURNAMENTS_COLLECTION/$safeId"
+        return try {
+            db.collection(TOURNAMENTS_COLLECTION).document(safeId).update(
+                hashMapOf<String, Any>(
+                    "status" to status.name,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun addTournamentRefundedKeys(matchId: String, keys: List<String>): Result<Unit> {
+        val safeId = sanitizeDocId(matchId)
+        val clean = keys.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        if (clean.isEmpty()) return Result.success(Unit)
+        val path = "$TOURNAMENTS_COLLECTION/$safeId"
+        return try {
+            db.collection(TOURNAMENTS_COLLECTION).document(safeId).update(
+                hashMapOf<String, Any>(
+                    "refundedUserIds" to FieldValue.arrayUnion(*clean.toTypedArray()),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun fillTournamentSlotTransaction(
+        matchId: String,
+        username: String,
+        ign: String
+    ): Result<Unit> {
+        val safeId = sanitizeDocId(matchId)
+        val path = "$TOURNAMENTS_COLLECTION/$safeId"
+        val docRef = db.collection(TOURNAMENTS_COLLECTION).document(safeId)
+        return try {
+            db.runTransaction { tx ->
+                val snap = tx.get(docRef)
+                if (!snap.exists()) throw IllegalStateException("Match not found")
+                val maxPlayers = (snap.getLong("maxPlayers") ?: 100L).toInt().coerceAtLeast(2)
+                @Suppress("UNCHECKED_CAST")
+                val existing = ((snap.get("players") as? List<Map<String, Any?>>) ?: emptyList()).mapNotNull { row ->
+                    val slotNum = (row["slot"] as? Number)?.toInt() ?: return@mapNotNull null
+                    hashMapOf<String, Any>(
+                        "userId" to row["userId"]?.toString().orEmpty(),
+                        "username" to row["username"]?.toString().orEmpty(),
+                        "ign" to row["ign"]?.toString().orEmpty(),
+                        "slot" to slotNum
+                    )
+                }.toMutableList()
+                val taken = existing.map { (it["slot"] as Number).toInt() }.toSet()
+                val freeSlot = (1..maxPlayers).firstOrNull { it !in taken }
+                    ?: throw IllegalStateException("Match is already full")
+                existing.add(
+                    hashMapOf(
+                        "userId" to "manual_${UUID.randomUUID().toString().take(6)}",
+                        "username" to username.trim(),
+                        "ign" to ign.trim(),
+                        "slot" to freeSlot
+                    )
+                )
+                existing.sortBy { (it["slot"] as Number).toInt() }
+                tx.update(docRef, mapOf("players" to existing, "updatedAt" to FieldValue.serverTimestamp()))
+                null
+            }.await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun removeTournamentSlotTransaction(matchId: String, slot: Int): Result<Unit> {
+        val safeId = sanitizeDocId(matchId)
+        val path = "$TOURNAMENTS_COLLECTION/$safeId"
+        val docRef = db.collection(TOURNAMENTS_COLLECTION).document(safeId)
+        return try {
+            db.runTransaction { tx ->
+                val snap = tx.get(docRef)
+                if (!snap.exists()) return@runTransaction null
+                @Suppress("UNCHECKED_CAST")
+                val existing = ((snap.get("players") as? List<Map<String, Any?>>) ?: emptyList()).mapNotNull { row ->
+                    val slotNum = (row["slot"] as? Number)?.toInt() ?: return@mapNotNull null
+                    if (slotNum == slot) return@mapNotNull null
+                    hashMapOf<String, Any>(
+                        "userId" to row["userId"]?.toString().orEmpty(),
+                        "username" to row["username"]?.toString().orEmpty(),
+                        "ign" to row["ign"]?.toString().orEmpty(),
+                        "slot" to slotNum
+                    )
+                }.sortedBy { (it["slot"] as Number).toInt() }
+                tx.update(docRef, mapOf("players" to existing, "updatedAt" to FieldValue.serverTimestamp()))
+                null
+            }.await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    private fun tournamentToMap(match: Tournament): HashMap<String, Any> = hashMapOf(
+        "matchNumber" to match.matchNumber,
+        "gameId" to match.gameId.take(40),
+        "title" to match.title.trim().take(120),
+        "entryFee" to match.entryFee,
+        "prizeLabel" to match.prizeLabel.take(60),
+        "maxPlayers" to match.maxPlayers,
+        "modeId" to match.modeId.take(60),
+        "mode" to match.mode.take(80),
+        "section" to match.section.take(80),
+        "map" to match.map.take(60),
+        "timeLabel" to match.timeLabel.take(80),
+        "status" to match.status.name,
+        "prizeType" to match.prizeType.name,
+        "perKillAmount" to match.perKillAmount,
+        "prizePool" to match.prizePool,
+        "prizeDistribution" to match.prizeDistribution.mapKeys { it.key.toString() }.mapValues { it.value.toLong() },
+        "roomId" to match.roomId.trim().take(60),
+        "roomPassword" to match.roomPassword.trim().take(60),
+        "description" to match.description.take(2000),
+        "artworkKey" to match.artworkKey.take(30),
+        "fakeJoinedCount" to match.fakeJoinedCount,
+        "matchTypeLabel" to match.matchTypeLabel.take(40),
+        "bannerImageUrl" to match.bannerImageUrl.take(500),
+        "resultImageUrl" to match.resultImageUrl.take(500),
+        "resultScreenshots" to match.resultScreenshots.take(10),
+        "resultNote" to match.resultNote.take(600),
+        "customRules" to match.customRules.take(30),
+        "players" to match.players.map {
+            hashMapOf(
+                "userId" to it.userId,
+                "username" to it.username,
+                "ign" to it.ign,
+                "slot" to it.slot
+            )
+        },
+        "results" to match.results.map {
+            hashMapOf(
+                "rank" to it.rank,
+                "username" to it.username,
+                "ign" to it.ign,
+                "kills" to it.kills,
+                "winnings" to it.winnings
+            )
+        },
+        "isReopened" to match.isReopened,
+        "refundedUserIds" to match.refundedUserIds.distinct().take(100),
+        "autoRenewed" to match.autoRenewed,
+        "updatedAt" to FieldValue.serverTimestamp()
+    )
+
     suspend fun syncTournament(match: Tournament): Result<Unit> {
         val safeId = sanitizeDocId(match.id)
         val path = "$TOURNAMENTS_COLLECTION/$safeId"
         return try {
-            val data = hashMapOf<String, Any>(
-                "matchNumber" to match.matchNumber,
-                "gameId" to match.gameId.take(40),
-                "title" to match.title.trim().take(120),
-                "entryFee" to match.entryFee,
-                "prizeLabel" to match.prizeLabel.take(60),
-                "maxPlayers" to match.maxPlayers,
-                "modeId" to match.modeId.take(60),
-                "mode" to match.mode.take(80),
-                "section" to match.section.take(80),
-                "map" to match.map.take(60),
-                "timeLabel" to match.timeLabel.take(80),
-                "status" to match.status.name,
-                "prizeType" to match.prizeType.name,
-                "perKillAmount" to match.perKillAmount,
-                "prizePool" to match.prizePool,
-                "prizeDistribution" to match.prizeDistribution.mapKeys { it.key.toString() }.mapValues { it.value.toLong() },
-                "roomId" to match.roomId.trim().take(60),
-                "roomPassword" to match.roomPassword.trim().take(60),
-                "description" to match.description.take(2000),
-                "artworkKey" to match.artworkKey.take(30),
-                "fakeJoinedCount" to match.fakeJoinedCount,
-                "matchTypeLabel" to match.matchTypeLabel.take(40),
-                "bannerImageUrl" to match.bannerImageUrl.take(500),
-                "resultImageUrl" to match.resultImageUrl.take(500),
-                "resultScreenshots" to match.resultScreenshots.take(10),
-                "resultNote" to match.resultNote.take(600),
-                "customRules" to match.customRules.take(30),
-                "players" to match.players.map {
-                    hashMapOf(
-                        "userId" to it.userId,
-                        "username" to it.username,
-                        "ign" to it.ign,
-                        "slot" to it.slot
-                    )
-                },
-                "results" to match.results.map {
-                    hashMapOf(
-                        "rank" to it.rank,
-                        "username" to it.username,
-                        "ign" to it.ign,
-                        "kills" to it.kills,
-                        "winnings" to it.winnings
-                    )
-                },
-                "isReopened" to match.isReopened,
-                "refundedUserIds" to match.refundedUserIds.distinct().take(100),
-                "autoRenewed" to match.autoRenewed,
-                "updatedAt" to FieldValue.serverTimestamp()
-            )
-            db.collection(TOURNAMENTS_COLLECTION).document(safeId).set(data).await()
+            db.collection(TOURNAMENTS_COLLECTION).document(safeId).set(tournamentToMap(match)).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Atomically writes the completed match (staying in Results) AND the newly
+     * auto-created next-day match (Upcoming) in a single Firestore batch so
+     * clients never observe a half-updated list.
+     */
+    suspend fun commitMatchResultAndNextDayBatch(
+        completedMatch: Tournament,
+        nextDayMatch: Tournament?
+    ): Result<Unit> {
+        val completedId = sanitizeDocId(completedMatch.id)
+        val path = "$TOURNAMENTS_COLLECTION/$completedId"
+        return try {
+            val batch = db.batch()
+            val completedRef = db.collection(TOURNAMENTS_COLLECTION).document(completedId)
+            batch.set(completedRef, tournamentToMap(completedMatch))
+            if (nextDayMatch != null) {
+                val nextId = sanitizeDocId(nextDayMatch.id)
+                val nextRef = db.collection(TOURNAMENTS_COLLECTION).document(nextId)
+                batch.set(nextRef, tournamentToMap(nextDayMatch))
+            }
+            batch.commit().await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -724,6 +1201,7 @@ class FirebaseSyncRepository(private val appContext: Context? = null) {
 
     companion object {
         const val CONFIG_DOC_ID = "global"
+        const val CONTENT_STATE_DOC_ID = "content_state"
         const val BROADCAST_COLLECTION = "broadcast_notifications"
         const val TOURNAMENTS_COLLECTION = "tournaments"
         const val REFUNDS_COLLECTION = "refunds"

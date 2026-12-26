@@ -7,7 +7,10 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import coil.compose.AsyncImage
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -843,11 +846,11 @@ fun ResultsDialog(
                     )
                 }
 
-                Box(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 8.dp, bottom = 16.dp),
-                    contentAlignment = Alignment.Center
+                        .padding(top = 6.dp, bottom = 16.dp, start = 16.dp, end = 16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
                         text = "Match Result",
@@ -857,10 +860,27 @@ fun ResultsDialog(
                         color = KgWhite,
                         letterSpacing = 0.2.sp
                     )
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(
+                        text = "#${match.matchNumber} • ${match.title}",
+                        color = KgWhite.copy(alpha = 0.88f),
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center
+                    )
                 }
             }
 
             val trimmedNote = remember(match.resultNote) { match.resultNote.trim() }
+            val proofScreenshots = remember(match.resultScreenshots, match.resultImageUrl) {
+                when {
+                    match.resultScreenshots.isNotEmpty() -> match.resultScreenshots.filter { it.isNotBlank() }
+                    match.resultImageUrl.isNotBlank() -> listOf(match.resultImageUrl)
+                    else -> emptyList()
+                }
+            }
 
             // 2. Scrollable content: SPECIAL NOTES (if any) above results table
             LazyColumn(
@@ -910,6 +930,56 @@ fun ResultsDialog(
                                         .background(KgWhite)
                                         .padding(horizontal = 16.dp, vertical = 14.dp)
                                 )
+                            }
+                        }
+                    }
+                }
+
+                if (proofScreenshots.isNotEmpty()) {
+                    item(key = "result_screenshots") {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = KgWhite,
+                            shadowElevation = 2.dp,
+                            border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 10.dp)
+                                .testTag("results_screenshots_card")
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = "MATCH SCREENSHOTS",
+                                    fontFamily = OutfitFontFamily,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = KgRedPrimary,
+                                    letterSpacing = 0.6.sp
+                                )
+                                LazyRow(
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    itemsIndexed(
+                                        items = proofScreenshots,
+                                        key = { idx, url -> "shot_${idx}_${url.hashCode()}" }
+                                    ) { idx, url ->
+                                        AsyncImage(
+                                            model = url,
+                                            contentDescription = "Match result screenshot ${idx + 1}",
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier
+                                                .size(width = 180.dp, height = 112.dp)
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .border(1.dp, Color(0xFFCBD5E1), RoundedCornerShape(10.dp))
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -988,7 +1058,10 @@ fun ResultsDialog(
                         }
                     }
                 } else {
-                    items(sortedResults, key = { "${it.rank}_${it.username}_${it.ign}" }) { row ->
+                    itemsIndexed(
+                        items = sortedResults,
+                        key = { idx, it -> "${idx}_${it.rank}_${it.username}_${it.ign}" }
+                    ) { _, row ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1153,10 +1226,16 @@ fun SupportDialog(
     onOpenLink: (String) -> Unit = {},
     onDismiss: () -> Unit
 ) {
-    val telegramHandle = appConfig.supportTelegram.ifBlank { "@firex24_support" }
-    val telegramUrl = appConfig.supportUrl.ifBlank {
-        val clean = appConfig.supportTelegram.trim().removePrefix("@")
-        if (clean.isNotBlank()) "https://t.me/$clean" else ""
+    val rawTg = appConfig.supportTelegram.trim()
+    val telegramHandle = rawTg.ifBlank { "@firex24_support" }
+    val telegramUrl = appConfig.supportUrl.trim().ifBlank {
+        when {
+            rawTg.startsWith("http://", ignoreCase = true) ||
+                rawTg.startsWith("https://", ignoreCase = true) -> rawTg
+            rawTg.startsWith("t.me/", ignoreCase = true) -> "https://$rawTg"
+            rawTg.removePrefix("@").isNotBlank() -> "https://t.me/${rawTg.removePrefix("@")}"
+            else -> ""
+        }
     }
 
     Dialog(onDismissRequest = onDismiss) {

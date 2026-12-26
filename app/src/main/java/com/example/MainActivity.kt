@@ -423,7 +423,9 @@ fun KhelGalliApp(vm: KhelGalliViewModel = viewModel()) {
         )
     }
     if (modals.showGeneralRules || modals.rulesMatch != null) {
-        val targetMatch = modals.rulesMatch
+        val targetMatch = modals.rulesMatch?.let { m ->
+            state.tournaments.find { it.id == m.id } ?: m
+        }
         val section = state.ruleSections.find {
             targetMatch != null && it.title.equals(targetMatch.section, ignoreCase = true)
         } ?: state.ruleSections.first()
@@ -445,16 +447,19 @@ fun KhelGalliApp(vm: KhelGalliViewModel = viewModel()) {
         )
     }
     modals.prizeMatch?.let { match ->
-        PrizePoolDialog(match = match, onDismiss = { vm.closePrizePool() })
+        val liveMatch = state.tournaments.find { it.id == match.id } ?: match
+        PrizePoolDialog(match = liveMatch, onDismiss = { vm.closePrizePool() })
     }
     modals.idPassMatch?.let { match ->
+        val liveMatch = state.tournaments.find { it.id == match.id } ?: match
         IdPassDialog(
-            match = match,
+            match = liveMatch,
             onCopy = { vm.showToast(it) },
             onDismiss = { vm.closeIdPass() }
         )
     }
     modals.resultsMatch?.let { match ->
-        ResultsDialog(match = match, onDismiss = { vm.closeResults() })
+        val liveMatch = state.tournaments.find { it.id == match.id } ?: match
+        ResultsDialog(match = liveMatch, onDismiss = { vm.closeResults() })
     }
 }

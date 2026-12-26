@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.AdminContentStore
 import com.example.data.AuthAccountStore
 import com.example.data.AuthResult
 import com.example.data.FirebaseInitHelper
@@ -17,6 +18,7 @@ import com.google.firebase.messaging.FirebaseMessaging
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -76,6 +78,10 @@ class KhelGalliViewModel(application: Application) : AndroidViewModel(applicatio
         get() = resolveFirebaseSync()
 
     private var firestoreSyncJobs: List<Job> = emptyList()
+    @Volatile
+    private var lastRemoteAppConfigMs: Long = 0L
+    @Volatile
+    private var lastAppliedRemoteContentMs: Long = 0L
     val dataState: StateFlow<KhelGalliDataState> = repository.state
 
     private val _authLoading = MutableStateFlow(false)
@@ -89,6 +95,9 @@ class KhelGalliViewModel(application: Application) : AndroidViewModel(applicatio
 
     init {
         repository.attachAuthStore(authStore)
+        AdminContentStore.loadLocal(application.applicationContext)?.let { saved ->
+            repository.applyAdminContentSnapshot(saved)
+        }
         subscribeToBroadcastTopic()
         viewModelScope.launch {
             repository.state
@@ -284,6 +293,9 @@ class KhelGalliViewModel(application: Application) : AndroidViewModel(applicatio
         val configJob = viewModelScope.launch {
             sync.observeAppConfig().collect { remote ->
                 if (remote != null) {
+                    if (remote.updatedAtMs > 0L) {
+                        lastRemoteAppConfigMs = maxOf(lastRemoteAppConfigMs, remote.updatedAtMs)
+                    }
                     repository.applyRemoteAppConfig(remote)
                 }
             }
@@ -391,6 +403,42 @@ class KhelGalliViewModel(application: Application) : AndroidViewModel(applicatio
         val tournamentsJob = viewModelScope.launch {
             sync.observeTournaments().collect { remoteList ->
                 repository.applyRemoteTournaments(remoteList)
+                remoteList.forEach { fs ->
+                    val needsBanner = fs.bannerImageUrl.startsWith("fxmedia://")
+                    val needsResultImg = fs.resultImageUrl.startsWith("fxmedia://")
+                    val needsScreens = fs.resultScreenshots.any { it.startsWith("fxmedia://") }
+                    if (needsBanner || needsResultImg || needsScreens) {
+                        viewModelScope.launch(Dispatchers.IO) {
+                            val appCtx = getApplication<Application>()
+                            if (needsBanner) {
+                                val localUri = AdminContentStore.hydrateMediaUri(
+                                    appCtx,
+                                    fs.bannerImageUrl
+                                ) { hash -> sync.fetchAdminMedia(hash) }
+                                if (localUri.isNotBlank() && localUri != fs.bannerImageUrl) {
+                                    repository.updateTournamentBannerUri(fs.id, localUri)
+                                }
+                            }
+                            if (needsResultImg || needsScreens) {
+                                val localResultImg = if (needsResultImg) {
+                                    AdminContentStore.hydrateMediaUri(appCtx, fs.resultImageUrl) { hash ->
+                                        sync.fetchAdminMedia(hash)
+                                    }
+                                } else fs.resultImageUrl
+                                val localScreens = if (needsScreens) {
+                                    fs.resultScreenshots.map { uri ->
+                                        if (uri.startsWith("fxmedia://")) {
+                                            AdminContentStore.hydrateMediaUri(appCtx, uri) { hash ->
+                                                sync.fetchAdminMedia(hash)
+                                            }.ifBlank { uri }
+                                        } else uri
+                                    }
+                                } else fs.resultScreenshots
+                                repository.updateTournamentResultMedia(fs.id, localResultImg, localScreens)
+                            }
+                        }
+                    }
+                }
             }
         }
         val refundsJob = viewModelScope.launch {
@@ -398,7 +446,86 @@ class KhelGalliViewModel(application: Application) : AndroidViewModel(applicatio
                 repository.applyRemoteRefunds(remoteList)
             }
         }
-        firestoreSyncJobs = listOf(profileJob, configJob, announcementJob, broadcastJob, tournamentsJob, refundsJob)
+        val adminContentJob = viewModelScope.launch(Dispatchers.IO) {
+            sync.observeAdminContentJson().collect { pair ->
+                if (pair == null) return@collect
+                val (json, remoteUpdatedMs) = pair
+                applyRemoteAdminContentIfNewer(sync, json, remoteUpdatedMs, fromLiveListener = true)
+            }
+        }
+        firestoreSyncJobs = listOf(profileJob, configJob, announcementJob, broadcastJob, tournamentsJob, refundsJob, adminContentJob)
+    }
+
+    private suspend fun applyRemoteAdminContentIfNewer(
+        sync: FirebaseSyncRepository,
+        json: String,
+        remoteUpdatedMs: Long,
+        fromLiveListener: Boolean = false
+    ) {
+        val app = getApplication<Application>()
+        val localUpdatedMs = AdminContentStore.getLocalUpdatedAtMs(app)
+        if (fromLiveListener) {
+            if (remoteUpdatedMs > 0L && remoteUpdatedMs == lastAppliedRemoteContentMs) return
+        } else {
+            if (remoteUpdatedMs > 0L && remoteUpdatedMs <= maxOf(localUpdatedMs, lastAppliedRemoteContentMs)) return
+        }
+        val hydrated = AdminContentStore.hydrateRemoteJson(app, json) { hash ->
+            sync.fetchAdminMedia(hash)
+        } ?: return
+        val finalSnapshot = if (hydrated.updatedAtMs > 0L) hydrated else hydrated.copy(updatedAtMs = remoteUpdatedMs)
+        val preserveAppConfig = lastRemoteAppConfigMs > 0L && lastRemoteAppConfigMs > remoteUpdatedMs
+        lastAppliedRemoteContentMs = maxOf(lastAppliedRemoteContentMs, finalSnapshot.updatedAtMs)
+        val toSave = if (preserveAppConfig) {
+            finalSnapshot.copy(appConfig = repository.state.value.appConfig)
+        } else finalSnapshot
+        AdminContentStore.saveLocal(app, toSave)
+        repository.applyAdminContentSnapshot(finalSnapshot, preserveAppConfig = preserveAppConfig)
+    }
+
+    private fun persistAdminContentAsync(
+        syncRemote: Boolean = true,
+        pushAppConfigNow: Boolean = false,
+        showCloudResultToast: Boolean = false,
+        cloudSuccessToast: String? = null
+    ) {
+        val nowMs = System.currentTimeMillis()
+        val snapshot = repository.buildAdminContentSnapshot(updatedAtMs = nowMs)
+        val app = getApplication<Application>()
+        lastAppliedRemoteContentMs = nowMs
+        if (pushAppConfigNow) {
+            lastRemoteAppConfigMs = nowMs
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            val sync = firebaseSync?.takeIf { it.currentFirebaseUser != null }
+            val canCloudSync = syncRemote && isOwnerAdmin() && sync != null
+
+            // Push App Links & Settings IMMEDIATELY without waiting for image compression.
+            val fastConfigResult = if (canCloudSync && pushAppConfigNow && sync != null) {
+                sync.syncAppConfig(snapshot.appConfig, updatedAtMs = nowMs)
+            } else null
+
+            val prepared = AdminContentStore.prepareSnapshotForSync(app, snapshot)
+            if (prepared.localSnapshot != snapshot) {
+                repository.applyAdminContentSnapshot(prepared.localSnapshot)
+            }
+            AdminContentStore.saveLocal(app, prepared.localSnapshot)
+
+            if (canCloudSync && sync != null) {
+                prepared.mediaToUpload.forEach { (hash, base64) ->
+                    sync.uploadAdminMedia(hash, base64)
+                }
+                val contentRes = sync.saveAdminContentJson(prepared.remoteJson, prepared.localSnapshot.updatedAtMs)
+                val cfgRes = fastConfigResult ?: sync.syncAppConfig(prepared.localSnapshot.appConfig, updatedAtMs = nowMs)
+                if (cfgRes.isFailure || contentRes.isFailure) {
+                    val err = cfgRes.exceptionOrNull()?.message ?: contentRes.exceptionOrNull()?.message ?: "Firestore write failed"
+                    showToast("Saved locally. Cloud sync failed: $err")
+                } else if (showCloudResultToast && cloudSuccessToast != null) {
+                    showToast(cloudSuccessToast)
+                }
+            } else if (showCloudResultToast && syncRemote && !isOwnerAdmin()) {
+                showToast("Saved locally (only Owner Admin can sync global settings)")
+            }
+        }
     }
 
     private fun isOwnerAdmin(): Boolean {
@@ -409,8 +536,19 @@ class KhelGalliViewModel(application: Application) : AndroidViewModel(applicatio
     private fun syncMatchAsync(match: Tournament?) {
         val target = match ?: return
         val sync = firebaseSync?.takeIf { it.currentFirebaseUser != null } ?: return
-        viewModelScope.launch {
-            sync.syncTournament(target)
+        val app = getApplication<Application>()
+        viewModelScope.launch(Dispatchers.IO) {
+            val bannerNorm = AdminContentStore.normalizePhoto(app, target.bannerImageUrl)
+            if (bannerNorm.hash != null && bannerNorm.base64 != null) {
+                sync.uploadAdminMedia(bannerNorm.hash, bannerNorm.base64)
+            }
+            val remoteMatch = if (bannerNorm.remoteUri != target.bannerImageUrl) {
+                target.copy(bannerImageUrl = bannerNorm.remoteUri)
+            } else target
+            if (bannerNorm.localUri != target.bannerImageUrl && bannerNorm.localUri.isNotBlank()) {
+                repository.updateTournamentBannerUri(target.id, bannerNorm.localUri)
+            }
+            sync.syncTournament(remoteMatch)
         }
     }
 
@@ -435,7 +573,16 @@ class KhelGalliViewModel(application: Application) : AndroidViewModel(applicatio
             showToast("Already refunded or match not found")
             return
         }
-        syncMatchAsync(updatedMatch)
+        val refundKey = userId.trim().ifBlank { username.trim().lowercase(Locale.ROOT) }
+        val keys = listOf(refundKey, createdRefund.username).filter { it.isNotBlank() }.distinct()
+        firebaseSync?.takeIf { it.currentFirebaseUser != null }?.let { sync ->
+            viewModelScope.launch {
+                val res = sync.addTournamentRefundedKeys(matchId, keys)
+                if (res.isFailure) {
+                    syncMatchAsync(updatedMatch)
+                }
+            }
+        }
         syncRefundAsync(createdRefund)
         val amt = createdRefund.amount.toInt()
         showToast("₹$amt refunded to ${createdRefund.username}'s Deposit wallet & logged in Refunds!")
@@ -459,7 +606,33 @@ class KhelGalliViewModel(application: Application) : AndroidViewModel(applicatio
         if (_isRefreshing.value) return
         viewModelScope.launch {
             _isRefreshing.value = true
-            delay(380)
+            val sync = firebaseSync?.takeIf { it.currentFirebaseUser != null }
+            if (sync != null) {
+                val remoteCfg = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                    sync.fetchAppConfigOnce()
+                }
+                if (remoteCfg != null) {
+                    if (remoteCfg.updatedAtMs > 0L) {
+                        lastRemoteAppConfigMs = maxOf(lastRemoteAppConfigMs, remoteCfg.updatedAtMs)
+                    }
+                    repository.applyRemoteAppConfig(remoteCfg)
+                }
+                val remoteMatches = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                    sync.fetchTournamentsOnce()
+                }
+                if (remoteMatches.isNotEmpty()) {
+                    repository.applyRemoteTournaments(remoteMatches)
+                }
+                val remotePair = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                    sync.fetchAdminContentJsonOnce()
+                }
+                if (remotePair != null) {
+                    kotlinx.coroutines.withContext(Dispatchers.IO) {
+                        applyRemoteAdminContentIfNewer(sync, remotePair.first, remotePair.second, fromLiveListener = false)
+                    }
+                }
+            }
+            delay(260)
             repository.refreshData()
             _isRefreshing.value = false
         }
@@ -518,10 +691,12 @@ class KhelGalliViewModel(application: Application) : AndroidViewModel(applicatio
     fun clearToast() = _modals.update { it.copy(toastMessage = null) }
 
     fun joinMatch(matchId: String, ign: String, slot: Int?): Boolean {
+        val beforeMatch = repository.getTournamentById(matchId)
+        val beforeUser = repository.state.value.currentUser
         val result = repository.joinMatch(matchId, ign, slot)
         return result.fold(
             onSuccess = { msg ->
-                syncMatchAsync(repository.getTournamentById(matchId))
+                commitJoinMatchRemote(matchId, beforeMatch, beforeUser)
                 showToast(msg)
                 navigateBack()
                 true
@@ -534,10 +709,12 @@ class KhelGalliViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun joinMatchSlots(matchId: String, entries: List<Pair<Int, String>>): Boolean {
+        val beforeMatch = repository.getTournamentById(matchId)
+        val beforeUser = repository.state.value.currentUser
         val result = repository.joinMatchSlots(matchId, entries)
         return result.fold(
             onSuccess = { msg ->
-                syncMatchAsync(repository.getTournamentById(matchId))
+                commitJoinMatchRemote(matchId, beforeMatch, beforeUser)
                 showToast(msg)
                 navigateBack()
                 true
@@ -547,6 +724,37 @@ class KhelGalliViewModel(application: Application) : AndroidViewModel(applicatio
                 false
             }
         )
+    }
+
+    private fun commitJoinMatchRemote(
+        matchId: String,
+        beforeMatch: Tournament?,
+        beforeUser: User
+    ) {
+        val sync = firebaseSync?.takeIf { it.currentFirebaseUser != null } ?: return
+        val afterMatch = repository.getTournamentById(matchId) ?: return
+        val prevSlots = beforeMatch?.players?.map { it.slot }?.toSet().orEmpty()
+        val addedSlots = afterMatch.players.filter { it.userId == beforeUser.id && it.slot !in prevSlots }
+        if (addedSlots.isEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val txRes = sync.joinMatchSlotsTransaction(
+                matchId = matchId,
+                newSlots = addedSlots,
+                joiningUserId = beforeUser.id,
+                fallbackMatch = beforeMatch
+            )
+            txRes.onFailure { err ->
+                val isConflict = err is IllegalStateException
+                if (isConflict && beforeMatch != null) {
+                    repository.rollbackJoinMatch(
+                        previousMatch = beforeMatch,
+                        previousUser = beforeUser,
+                        addedSlotNums = addedSlots.map { it.slot }.toSet()
+                    )
+                }
+                showToast(err.message ?: "Could not sync match join. Please try again.")
+            }
+        }
     }
 
     fun addMoney(amount: Double, gateway: String): Boolean {
@@ -714,9 +922,17 @@ class KhelGalliViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun updateRoomCreds(matchId: String, roomId: String, roomPassword: String) {
         val updated = repository.updateRoomCreds(matchId, roomId, roomPassword)
-        syncMatchAsync(updated)
         val cleanId = roomId.trim()
         val cleanPass = roomPassword.trim()
+        val sync = firebaseSync?.takeIf { it.currentFirebaseUser != null }
+        if (sync != null && updated != null) {
+            viewModelScope.launch(Dispatchers.IO) {
+                val res = sync.updateTournamentRoomCreds(matchId, cleanId, cleanPass, fallbackMatch = updated)
+                if (res.isFailure) {
+                    showToast("Room saved locally. Cloud update failed: ${res.exceptionOrNull()?.message ?: "Check Firestore rules"}")
+                }
+            }
+        }
         if (updated != null && (cleanId.isNotBlank() || cleanPass.isNotBlank())) {
             val (targetUserIds, targetUserEmails) = repository.getRoomNotificationTargets(updated.id)
             val title = "Room ID & Password • #${updated.matchNumber}"
@@ -733,16 +949,23 @@ class KhelGalliViewModel(application: Application) : AndroidViewModel(applicatio
                 match = updated,
                 title = title,
                 message = message,
-                emptyPlayersToast = "Room credentials updated (no joined players yet)"
+                emptyPlayersToast = "Room credentials updated live!"
             )
         } else {
-            showToast("Room credentials updated")
+            showToast("Room credentials updated live!")
         }
     }
 
     fun updateMatchStatus(matchId: String, status: MatchStatus) {
         repository.updateMatchStatus(matchId, status)
-        syncMatchAsync(repository.getTournamentById(matchId))
+        firebaseSync?.takeIf { it.currentFirebaseUser != null }?.let { sync ->
+            viewModelScope.launch(Dispatchers.IO) {
+                val res = sync.updateTournamentStatus(matchId, status)
+                if (res.isFailure) {
+                    syncMatchAsync(repository.getTournamentById(matchId))
+                }
+            }
+        }
         showToast("Match marked as ${status.label}")
     }
 
@@ -783,6 +1006,7 @@ class KhelGalliViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun addRule(sectionKey: String, ruleText: String) {
         repository.addRule(sectionKey, ruleText)
+        persistAdminContentAsync()
         showToast("Rule added")
     }
 
@@ -902,39 +1126,60 @@ class KhelGalliViewModel(application: Application) : AndroidViewModel(applicatio
     }
     fun toggleGameMode(modeId: String) {
         repository.toggleGameMode(modeId)
+        persistAdminContentAsync()
         showToast("Game mode status updated")
     }
     fun addGameMode(title: String, category: String, artworkKey: String, customImageUrl: String = "", homeModeId: String = "home_mode_1") {
         repository.addGameMode(title, category, artworkKey, customImageUrl, homeModeId)
-        showToast("Game category added")
+        persistAdminContentAsync()
+        showToast("Game category added & saved")
     }
     fun updateGameMode(modeId: String, title: String, category: String, artworkKey: String, customImageUrl: String, isEnabled: Boolean, homeModeId: String = "home_mode_1") {
         repository.updateGameMode(modeId, title, category, artworkKey, customImageUrl, isEnabled, homeModeId)
-        showToast("Game category updated")
+        persistAdminContentAsync()
+        showToast("Game category updated & saved")
     }
     fun moveGameMode(modeId: String, moveUp: Boolean) {
         repository.moveGameMode(modeId, moveUp)
+        persistAdminContentAsync()
     }
     fun deleteGameMode(modeId: String) {
         repository.deleteGameMode(modeId)
+        persistAdminContentAsync()
         showToast("Game category deleted")
     }
     fun toggleGameHub(hubId: String) {
         repository.toggleGameHub(hubId)
+        persistAdminContentAsync()
         showToast("Game hub updated")
     }
     fun addGameHub(name: String, description: String, artworkKey: String) {
         repository.addGameHub(name, description, artworkKey)
+        persistAdminContentAsync()
         showToast("Game hub created")
     }
     fun fillMatchSlot(matchId: String, username: String, ign: String) {
         repository.fillMatchSlot(matchId, username, ign)
-        syncMatchAsync(repository.getTournamentById(matchId))
+        firebaseSync?.takeIf { it.currentFirebaseUser != null }?.let { sync ->
+            viewModelScope.launch(Dispatchers.IO) {
+                val res = sync.fillTournamentSlotTransaction(matchId, username, ign)
+                if (res.isFailure) {
+                    syncMatchAsync(repository.getTournamentById(matchId))
+                }
+            }
+        }
         showToast("Player added to slot")
     }
     fun removeMatchSlot(matchId: String, slot: Int) {
         repository.removeMatchSlot(matchId, slot)
-        syncMatchAsync(repository.getTournamentById(matchId))
+        firebaseSync?.takeIf { it.currentFirebaseUser != null }?.let { sync ->
+            viewModelScope.launch(Dispatchers.IO) {
+                val res = sync.removeTournamentSlotTransaction(matchId, slot)
+                if (res.isFailure) {
+                    syncMatchAsync(repository.getTournamentById(matchId))
+                }
+            }
+        }
         showToast("Slot #$slot cleared")
     }
     fun addOrUpdateMatchResult(matchId: String, rank: Int, username: String, ign: String, kills: Int, winnings: Int) {
@@ -944,54 +1189,67 @@ class KhelGalliViewModel(application: Application) : AndroidViewModel(applicatio
     }
     fun addHomeBanner(title: String, highlight: String, subtitle: String, badge: String) {
         repository.addHomeBanner(title, highlight, subtitle, badge)
-        showToast("Home banner published")
+        persistAdminContentAsync()
+        showToast("Home banner published & saved")
     }
     fun addSliderBanner(title: String, imageUrl: String, linkUrl: String, order: Int) {
         repository.addSliderBanner(title, imageUrl, linkUrl, order)
-        showToast("Banner added!")
+        persistAdminContentAsync()
+        showToast("Banner added & saved!")
     }
     fun toggleHomeBanner(id: String) {
         repository.toggleHomeBanner(id)
+        persistAdminContentAsync()
         showToast("Banner visibility updated")
     }
     fun deleteHomeBanner(id: String) {
         repository.deleteHomeBanner(id)
+        persistAdminContentAsync()
         showToast("Home banner deleted")
     }
     fun addMatchBanner(title: String, subtitle: String, tag: String, artworkKey: String) {
         repository.addMatchBanner(title, subtitle, tag, artworkKey)
+        persistAdminContentAsync()
         showToast("Match banner added")
     }
     fun toggleMatchBanner(id: String) {
         repository.toggleMatchBanner(id)
+        persistAdminContentAsync()
         showToast("Match banner toggled")
     }
     fun deleteMatchBanner(id: String) {
         repository.deleteMatchBanner(id)
+        persistAdminContentAsync()
         showToast("Match banner removed")
     }
     fun addTopUpDeal(priceRupees: Int, bonusCoins: Int, badge: String) {
         repository.addTopUpDeal(priceRupees, bonusCoins, badge)
+        persistAdminContentAsync()
         showToast("Wallet offer added")
     }
     fun toggleTopUpDeal(id: String) {
         repository.toggleTopUpDeal(id)
+        persistAdminContentAsync()
         showToast("Offer status updated")
     }
     fun deleteTopUpDeal(id: String) {
         repository.deleteTopUpDeal(id)
+        persistAdminContentAsync()
         showToast("Offer deleted")
     }
     fun addChallenge(title: String, mode: String, entryFee: Int, reward: Int, challenger: String) {
         repository.addChallenge(title, mode, entryFee, reward, challenger)
+        persistAdminContentAsync()
         showToast("Challenge created")
     }
     fun toggleChallengeStatus(id: String) {
         repository.toggleChallengeStatus(id)
+        persistAdminContentAsync()
         showToast("Challenge status updated")
     }
     fun deleteChallenge(id: String) {
         repository.deleteChallenge(id)
+        persistAdminContentAsync()
         showToast("Challenge removed")
     }
     fun updateTransactionStatus(txId: String, newStatus: TransactionStatus) {
@@ -1000,39 +1258,50 @@ class KhelGalliViewModel(application: Application) : AndroidViewModel(applicatio
     }
     fun addOrUpdateLeaderboard(username: String, ign: String, winnings: Int, kills: Int, wins: Int) {
         repository.addOrUpdateLeaderboard(username, ign, winnings, kills, wins)
+        persistAdminContentAsync()
         showToast("Leaderboard updated")
     }
     fun deleteLeaderboardEntry(id: String) {
         repository.deleteLeaderboardEntry(id)
+        persistAdminContentAsync()
         showToast("Leaderboard entry removed")
     }
     fun deleteRule(sectionKey: String, ruleIndex: Int) {
         repository.deleteRule(sectionKey, ruleIndex)
+        persistAdminContentAsync()
         showToast("Rule removed")
     }
     fun replySupportTicket(ticketId: String, reply: String, markResolved: Boolean) {
         repository.replySupportTicket(ticketId, reply, markResolved)
+        persistAdminContentAsync()
         showToast(if (markResolved) "Ticket resolved & replied" else "Reply sent")
     }
     fun updateAppConfig(config: AppConfig) {
         repository.updateAppConfig(config)
-        showToast("Settings saved")
+        persistAdminContentAsync(
+            pushAppConfigNow = true,
+            showCloudResultToast = true,
+            cloudSuccessToast = "Settings & links live for all users!"
+        )
     }
     fun updateAllAppLinks(config: AppConfig, bannerLinks: Map<String, String>) {
         repository.updateAllAppLinks(config, bannerLinks)
-        firebaseSync?.takeIf { it.currentFirebaseUser != null }?.let { sync ->
-            viewModelScope.launch { sync.syncAppConfig(config) }
-        }
-        showToast("All app links saved")
+        persistAdminContentAsync(
+            pushAppConfigNow = true,
+            showCloudResultToast = true,
+            cloudSuccessToast = "All links updated live for everyone!"
+        )
     }
 
     // ---- Extended Admin Console Wrappers ----
     fun updateNoteReviewStatus(id: String, status: String) {
         repository.updateNoteReviewStatus(id, status)
+        persistAdminContentAsync()
         showToast("Review marked $status")
     }
     fun addNoteReview(username: String, matchTitle: String, note: String) {
         repository.addNoteReview(username, matchTitle, note)
+        persistAdminContentAsync()
         showToast("Note review added")
     }
     fun processRefund(id: String, approve: Boolean) {
@@ -1048,14 +1317,17 @@ class KhelGalliViewModel(application: Application) : AndroidViewModel(applicatio
     }
     fun togglePaymentMethod(id: String) {
         repository.togglePaymentMethod(id)
+        persistAdminContentAsync()
         showToast("Payment method updated")
     }
     fun addPaymentMethod(name: String, category: String, details: String, minAmount: Int) {
         repository.addPaymentMethod(name, category, details, minAmount)
+        persistAdminContentAsync()
         showToast("Payment method added")
     }
     fun deletePaymentMethod(id: String) {
         repository.deletePaymentMethod(id)
+        persistAdminContentAsync()
         showToast("Payment method removed")
     }
     fun updatePaymentRequestStatus(id: String, approve: Boolean) {
@@ -1064,30 +1336,37 @@ class KhelGalliViewModel(application: Application) : AndroidViewModel(applicatio
     }
     fun addRedeemCode(code: String, value: Int, maxUses: Int) {
         repository.addRedeemCode(code, value, maxUses)
+        persistAdminContentAsync()
         showToast("Redeem code created")
     }
     fun toggleRedeemCode(id: String) {
         repository.toggleRedeemCode(id)
+        persistAdminContentAsync()
         showToast("Redeem code toggled")
     }
     fun deleteRedeemCode(id: String) {
         repository.deleteRedeemCode(id)
+        persistAdminContentAsync()
         showToast("Redeem code deleted")
     }
     fun addEarnTask(title: String, reward: Int, description: String) {
         repository.addEarnTask(title, reward, description)
+        persistAdminContentAsync()
         showToast("Earn task added")
     }
     fun toggleEarnTask(id: String) {
         repository.toggleEarnTask(id)
+        persistAdminContentAsync()
         showToast("Task updated")
     }
     fun deleteEarnTask(id: String) {
         repository.deleteEarnTask(id)
+        persistAdminContentAsync()
         showToast("Task removed")
     }
     fun addStaffMember(name: String, role: String, email: String, commissionRate: Int) {
         repository.addStaffMember(name, role, email, commissionRate)
+        persistAdminContentAsync()
         showToast("Staff member added")
     }
     fun addOrUpdateStaffMember(
@@ -1099,24 +1378,32 @@ class KhelGalliViewModel(application: Application) : AndroidViewModel(applicatio
     ): Boolean {
         val res = repository.addOrUpdateStaffMember(id, name, email, permissions, allowedCategories)
         return res.fold(
-            onSuccess = { msg -> showToast(msg); true },
+            onSuccess = { msg ->
+                persistAdminContentAsync()
+                showToast(msg)
+                true
+            },
             onFailure = { err -> showToast(err.message ?: "Unable to save staff"); false }
         )
     }
     fun removeStaffMember(id: String) {
         repository.removeStaffMember(id)
+        persistAdminContentAsync()
         showToast("Staff member removed")
     }
     fun toggleStaffMember(id: String) {
         repository.toggleStaffMember(id)
+        persistAdminContentAsync()
         showToast("Staff status updated")
     }
     fun adjustStaffWallet(staffId: String, amount: Double, isAddMoney: Boolean, note: String) {
         repository.adjustStaffWallet(staffId, amount, isAddMoney, note)
+        persistAdminContentAsync()
         showToast(if (isAddMoney) "Money added to staff wallet" else "Due deducted from staff wallet")
     }
     fun setStaffCommissionRate(staffId: String, category: String, perKill: Double, perMatch: Double) {
         repository.setStaffCommissionRate(staffId, category, perKill, perMatch)
+        persistAdminContentAsync()
         showToast("Commission rate saved")
     }
     fun saveAnnouncement(text: String, detailTitle: String = "", detailBody: String = "") {
@@ -1140,18 +1427,35 @@ class KhelGalliViewModel(application: Application) : AndroidViewModel(applicatio
     }
     fun setActiveAnnouncement(id: String) {
         repository.setActiveAnnouncement(id)
-        showToast("Active Home notice switched")
+        firebaseSync?.takeIf { it.currentFirebaseUser != null }?.let { sync ->
+            viewModelScope.launch {
+                sync.setActiveAnnouncementRemote(id)
+            }
+        }
+        showToast("Active Home notice switched live!")
     }
     fun toggleAnnouncementActive(id: String) {
         repository.toggleAnnouncementActive(id)
-        showToast("Notice visibility updated")
+        val newActive = repository.state.value.announcements.find { it.id == id }?.isActive ?: false
+        firebaseSync?.takeIf { it.currentFirebaseUser != null }?.let { sync ->
+            viewModelScope.launch {
+                sync.setAnnouncementActiveFlagRemote(id, newActive)
+            }
+        }
+        showToast("Notice visibility updated live!")
     }
     fun deleteAnnouncement(id: String) {
         repository.deleteAnnouncement(id)
-        showToast("Notice deleted")
+        firebaseSync?.takeIf { it.currentFirebaseUser != null }?.let { sync ->
+            viewModelScope.launch {
+                sync.deleteAnnouncementRemote(id)
+            }
+        }
+        showToast("Notice deleted live!")
     }
     fun updateStaffCommission(id: String, rate: Int) {
         repository.updateStaffCommission(id, rate)
+        persistAdminContentAsync()
         showToast("Commission updated to $rate%")
     }
     fun processStaffWithdrawal(id: String, approve: Boolean) {
@@ -1160,19 +1464,23 @@ class KhelGalliViewModel(application: Application) : AndroidViewModel(applicatio
     }
     fun resolveDispute(id: String, winner: String) {
         repository.resolveDispute(id, winner)
+        persistAdminContentAsync()
         showToast("Dispute resolved: $winner wins")
     }
     fun addPlayerBadge(username: String, badgeTitle: String, colorHex: Long) {
         repository.addPlayerBadge(username, badgeTitle, colorHex)
+        persistAdminContentAsync()
         showToast("Badge assigned to $username")
     }
     fun deletePlayerBadge(id: String) {
         repository.deletePlayerBadge(id)
+        persistAdminContentAsync()
         showToast("Badge removed")
     }
     fun updateAdminExtra(extra: AdminSettingsExtra) {
         repository.updateAdminExtra(extra)
-        showToast("Settings saved")
+        persistAdminContentAsync()
+        showToast("Settings saved & synced!")
     }
     fun broadcastRoomAlert(match: Tournament) {
         val (title, message) = repository.broadcastRoomAlert(match)
@@ -1306,9 +1614,17 @@ class KhelGalliViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun saveMatchRoomOnly(matchId: String, roomId: String, roomPassword: String) {
         val updated = repository.saveMatchRoomOnly(matchId, roomId, roomPassword)
-        syncMatchAsync(updated)
         val cleanId = roomId.trim()
         val cleanPass = roomPassword.trim()
+        val sync = firebaseSync?.takeIf { it.currentFirebaseUser != null }
+        if (sync != null && updated != null) {
+            viewModelScope.launch(Dispatchers.IO) {
+                val res = sync.updateTournamentRoomCreds(matchId, cleanId, cleanPass, fallbackMatch = updated)
+                if (res.isFailure) {
+                    showToast("Room saved locally. Cloud update failed: ${res.exceptionOrNull()?.message ?: "Check Firestore rules"}")
+                }
+            }
+        }
         if (updated != null && (cleanId.isNotBlank() || cleanPass.isNotBlank())) {
             val title = "Room ID & Password • #${updated.matchNumber}"
             val message = "Room ID: ${cleanId.ifBlank { "-" }} | Pass: ${cleanPass.ifBlank { "-" }} — ${updated.title}"
@@ -1316,10 +1632,71 @@ class KhelGalliViewModel(application: Application) : AndroidViewModel(applicatio
                 match = updated,
                 title = title,
                 message = message,
-                emptyPlayersToast = "Room saved! No joined players yet to notify."
+                emptyPlayersToast = "Room ID & Password saved live!"
             )
         } else {
-            showToast("Room ID & Password saved!")
+            showToast("Room ID & Password saved live!")
+        }
+    }
+
+    private fun commitMatchResultRemoteAsync(
+        completedMatch: Tournament?,
+        nextDayMatch: Tournament?
+    ) {
+        val target = completedMatch ?: return
+        val sync = firebaseSync?.takeIf { it.currentFirebaseUser != null } ?: return
+        val app = getApplication<Application>()
+        viewModelScope.launch(Dispatchers.IO) {
+            // Best-effort upload for banner & proof screenshots so Staff or offline media
+            // NEVER blocks the atomic commit of the completed match + next-day match.
+            var remoteCompleted = target
+            var remoteNext = nextDayMatch
+            val canUploadMedia = isOwnerAdmin()
+
+            val bannerNorm = AdminContentStore.normalizePhoto(app, target.bannerImageUrl)
+            if (canUploadMedia && bannerNorm.hash != null && bannerNorm.base64 != null) {
+                runCatching { sync.uploadAdminMedia(bannerNorm.hash, bannerNorm.base64) }
+            }
+            if (bannerNorm.remoteUri != target.bannerImageUrl && bannerNorm.remoteUri.isNotBlank()) {
+                remoteCompleted = remoteCompleted.copy(bannerImageUrl = bannerNorm.remoteUri)
+                remoteNext = remoteNext?.copy(bannerImageUrl = bannerNorm.remoteUri)
+            }
+            if (bannerNorm.localUri != target.bannerImageUrl && bannerNorm.localUri.isNotBlank()) {
+                repository.updateTournamentBannerUri(target.id, bannerNorm.localUri)
+            }
+
+            val normalizedScreens = target.resultScreenshots.map { raw ->
+                val n = AdminContentStore.normalizePhoto(app, raw)
+                if (canUploadMedia && n.hash != null && n.base64 != null) {
+                    runCatching { sync.uploadAdminMedia(n.hash, n.base64) }
+                }
+                if (canUploadMedia && n.remoteUri.isNotBlank()) n.remoteUri else raw
+            }
+            val localScreens = target.resultScreenshots.map { raw ->
+                AdminContentStore.normalizePhoto(app, raw).localUri.ifBlank { raw }
+            }
+            val resultImgNorm = AdminContentStore.normalizePhoto(app, target.resultImageUrl)
+            if (canUploadMedia && resultImgNorm.hash != null && resultImgNorm.base64 != null) {
+                runCatching { sync.uploadAdminMedia(resultImgNorm.hash, resultImgNorm.base64) }
+            }
+            val remoteResultImg = when {
+                canUploadMedia && resultImgNorm.remoteUri.isNotBlank() -> resultImgNorm.remoteUri
+                normalizedScreens.isNotEmpty() -> normalizedScreens.first()
+                else -> target.resultImageUrl
+            }
+            val localResultImg = resultImgNorm.localUri.ifBlank { localScreens.firstOrNull().orEmpty() }
+            if (localScreens != target.resultScreenshots || localResultImg != target.resultImageUrl) {
+                repository.updateTournamentResultMedia(target.id, localResultImg, localScreens)
+            }
+            remoteCompleted = remoteCompleted.copy(
+                resultImageUrl = remoteResultImg,
+                resultScreenshots = normalizedScreens
+            )
+
+            val batchRes = sync.commitMatchResultAndNextDayBatch(remoteCompleted, remoteNext)
+            if (batchRes.isFailure) {
+                showToast("Saved locally. Cloud result sync failed: ${batchRes.exceptionOrNull()?.message ?: "Check Firestore rules"}")
+            }
         }
     }
 
@@ -1330,15 +1707,15 @@ class KhelGalliViewModel(application: Application) : AndroidViewModel(applicatio
         note: String
     ) {
         val (updatedMatch, nextDayMatch) = repository.saveMatchResultInfo(matchId, status, resultImageUrl, note)
-        syncMatchAsync(updatedMatch)
-        syncMatchAsync(nextDayMatch)
+        commitMatchResultRemoteAsync(updatedMatch, nextDayMatch)
         val nextNote = if (nextDayMatch != null) " • Next day #${nextDayMatch.matchNumber} created!" else ""
         showToast("Result saved (${status.label})$nextNote")
     }
 
     fun updateHomeFeaturedMode(updated: HomeFeaturedMode) {
         repository.updateHomeFeaturedMode(updated)
-        showToast("Home mode card updated!")
+        persistAdminContentAsync()
+        showToast("Home mode card saved & synced!")
     }
 
     fun submitBatchMatchResults(
@@ -1355,12 +1732,14 @@ class KhelGalliViewModel(application: Application) : AndroidViewModel(applicatio
         }
         val completed = repository.getTournamentById(matchId)
         val createdNext = repository.state.value.tournaments.firstOrNull { it.id !in beforeIds }
-        syncMatchAsync(completed)
-        syncMatchAsync(createdNext)
+        commitMatchResultRemoteAsync(completed, createdNext)
+        if (isOwnerAdmin()) {
+            persistAdminContentAsync()
+        }
         val nextNote = if (createdNext != null) " • Next day #${createdNext.matchNumber} created!" else ""
         showToast(
-            if (totalCredited > 0) "Result saved! ₹$totalCredited prize distributed$nextNote"
-            else "Match completed!$nextNote"
+            if (totalCredited > 0) "Result saved in Results! ₹$totalCredited prize distributed$nextNote"
+            else "Result saved in Results!$nextNote"
         )
     }
 

@@ -69,6 +69,12 @@ private data class ParticipantResultDraft(
 @Composable
 fun AdminMatchResultsView(state: KhelGalliDataState, vm: KhelGalliViewModel) {
     var selectedMatchId by remember { mutableStateOf<String?>(null) }
+    var selectedCategory by remember { mutableStateOf<String?>(null) }
+    var categoryExpanded by remember { mutableStateOf(false) }
+    var selectedStatus by remember { mutableStateOf<MatchStatus?>(null) } // null = All
+    var statusExpanded by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+
     val selectedMatch = remember(selectedMatchId, state.tournaments) {
         selectedMatchId?.let { id -> state.tournaments.find { it.id == id } }
     }
@@ -79,17 +85,26 @@ fun AdminMatchResultsView(state: KhelGalliDataState, vm: KhelGalliViewModel) {
             match = selectedMatch,
             state = state,
             vm = vm,
-            onBackToList = { selectedMatchId = null }
+            onBackToList = { selectedMatchId = null },
+            onResultSubmitted = {
+                selectedStatus = MatchStatus.COMPLETED
+                selectedCategory = null
+                searchQuery = ""
+                selectedMatchId = null
+            }
         )
         return
     }
 
-    // Screen 1: View & Manage Match Picker (matching Screenshot 1 in Home Page Red/White theme)
-    var selectedCategory by remember { mutableStateOf<String?>(null) }
-    var categoryExpanded by remember { mutableStateOf(false) }
-    var selectedStatus by remember { mutableStateOf<MatchStatus?>(null) } // null = All
-    var statusExpanded by remember { mutableStateOf(false) }
-    var searchQuery by remember { mutableStateOf("") }
+    val statusCounts = remember(state.tournaments) {
+        mapOf(
+            null to state.tournaments.size,
+            MatchStatus.UPCOMING to state.tournaments.count { it.status == MatchStatus.UPCOMING },
+            MatchStatus.ONGOING to state.tournaments.count { it.status == MatchStatus.ONGOING },
+            MatchStatus.COMPLETED to state.tournaments.count { it.status == MatchStatus.COMPLETED },
+            MatchStatus.CANCELLED to state.tournaments.count { it.status == MatchStatus.CANCELLED }
+        )
+    }
 
     val statusOptions = listOf(
         null to "All",
@@ -109,6 +124,15 @@ fun AdminMatchResultsView(state: KhelGalliDataState, vm: KhelGalliViewModel) {
                 m.title.contains(q, ignoreCase = true) ||
                 m.matchNumber.toString().contains(q)
             catOk && statusOk && queryOk
+        }.let { list ->
+            if (selectedStatus == MatchStatus.COMPLETED) {
+                list.sortedWith(
+                    compareByDescending<Tournament> { it.results.isNotEmpty() || it.resultNote.isNotBlank() }
+                        .thenByDescending { it.matchNumber }
+                )
+            } else {
+                list
+            }
         }
     }
 
@@ -217,6 +241,61 @@ fun AdminMatchResultsView(state: KhelGalliDataState, vm: KhelGalliViewModel) {
                 }
 
                 Spacer(modifier = Modifier.height(10.dp))
+
+                // Quick status filter chips with live match counts
+                val quickChips = listOf(
+                    null to "All",
+                    MatchStatus.UPCOMING to "Upcoming",
+                    MatchStatus.ONGOING to "Ongoing",
+                    MatchStatus.COMPLETED to "Completed"
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    quickChips.forEach { (st, lbl) ->
+                        val isSelected = selectedStatus == st
+                        val count = statusCounts[st] ?: 0
+                        val chipAccent = when (st) {
+                            MatchStatus.COMPLETED -> Color(0xFF15803D)
+                            MatchStatus.ONGOING -> Color(0xFFB45309)
+                            MatchStatus.UPCOMING -> Color(0xFF1D4ED8)
+                            else -> KgRedPrimary
+                        }
+                        val tagKey = st?.name?.lowercase() ?: "all"
+                        FilterChip(
+                            selected = isSelected,
+                            onClick = { selectedStatus = st },
+                            label = {
+                                Text(
+                                    text = "$lbl ($count)",
+                                    fontSize = 11.5.sp,
+                                    fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.SemiBold,
+                                    maxLines = 1
+                                )
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                containerColor = Color(0xFFF8FAFC),
+                                labelColor = AdminTextPrimary,
+                                selectedContainerColor = chipAccent.copy(alpha = 0.14f),
+                                selectedLabelColor = chipAccent
+                            ),
+                            border = FilterChipDefaults.filterChipBorder(
+                                enabled = true,
+                                selected = isSelected,
+                                borderColor = AdminCardBorderStrong,
+                                selectedBorderColor = chipAccent
+                            ),
+                            shape = RoundedCornerShape(50),
+                            modifier = Modifier.testTag("result_status_chip_$tagKey")
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
 
                 OutlinedTextField(
                     value = searchQuery,
@@ -363,7 +442,8 @@ internal fun MatchUploadResultDetailView(
     match: Tournament,
     state: KhelGalliDataState,
     vm: KhelGalliViewModel,
-    onBackToList: () -> Unit
+    onBackToList: () -> Unit,
+    onResultSubmitted: () -> Unit = onBackToList
 ) {
     var screenshots by remember(match.id) {
         val initial = when {
@@ -456,6 +536,59 @@ internal fun MatchUploadResultDetailView(
         match.refundedUserIds.map { it.lowercase() }.toSet()
     }
 
+    // Merge live player joins and live refund statuses without overwriting typed edits
+    LaunchedEffect(match.players, match.refundedUserIds, state.allUsers) {
+        val usersByName = state.allUsers.associateBy { it.username.lowercase() }
+        val resultsByName = match.results.associateBy { it.username.lowercase() }
+        val refundedKeys = match.refundedUserIds.map { it.lowercase() }.toSet()
+
+        val updated = drafts.map { d ->
+            val key = d.username.lowercase()
+            val isNowRefunded = d.isRefunded || d.userId.lowercase() in refundedKeys || key in refundedKeys
+            if (isNowRefunded && !d.isRefunded) {
+                d.copy(
+                    isRefunded = true,
+                    won = false,
+                    winningText = "0",
+                    manualWinOverride = true
+                )
+            } else {
+                d
+            }
+        }.toMutableList()
+
+        val existingKeys = updated.map { it.username.lowercase() }.toMutableSet()
+        match.players.forEach { p ->
+            val key = p.username.lowercase()
+            if (key !in existingKeys) {
+                existingKeys.add(key)
+                val prev = resultsByName[key]
+                val user = usersByName[key]
+                val resolvedUid = user?.id ?: p.userId.ifBlank { p.username }
+                val refunded = resolvedUid.lowercase() in refundedKeys || key in refundedKeys
+                updated.add(
+                    ParticipantResultDraft(
+                        userId = resolvedUid,
+                        username = p.username,
+                        ign = p.ign,
+                        phone = user?.phone ?: "",
+                        slot = p.slot,
+                        gameId = user?.ign ?: p.ign,
+                        killsText = (prev?.kills ?: 0).toString(),
+                        rankText = (prev?.rank ?: 0).toString(),
+                        winningText = if (refunded) "0" else (prev?.winnings ?: 0).toString(),
+                        won = !refunded && (prev?.rank == 1),
+                        isRefunded = refunded,
+                        manualWinOverride = prev != null || refunded
+                    )
+                )
+            }
+        }
+        if (updated != drafts) {
+            drafts = updated
+        }
+    }
+
     val totalDistributed = remember(drafts) {
         drafts.sumOf { it.winningText.toIntOrNull() ?: 0 }
     }
@@ -506,6 +639,23 @@ internal fun MatchUploadResultDetailView(
                             fontWeight = FontWeight.ExtraBold,
                             color = AdminTextPrimary
                         )
+                        if (match.status == MatchStatus.COMPLETED) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(Color(0xFFDCFCE7))
+                                    .border(1.dp, Color(0xFF86EFAC), RoundedCornerShape(50))
+                                    .padding(horizontal = 8.dp, vertical = 2.dp)
+                                    .testTag("result_detail_completed_badge")
+                            ) {
+                                Text(
+                                    text = "COMPLETED",
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = Color(0xFF15803D)
+                                )
+                            }
+                        }
                     }
 
                     Row(
@@ -1011,6 +1161,7 @@ internal fun MatchUploadResultDetailView(
                             screenshots = screenshots,
                             note = noteText
                         )
+                        onResultSubmitted()
                     },
                     enabled = !isOverPrizePool,
                     shape = RoundedCornerShape(12.dp),
